@@ -248,7 +248,11 @@
           <div id="cityDropdown" class="city-dropdown hidden-dropdown absolute right-0 top-full mt-2 w-[520px] bg-white rounded-2xl shadow-2xl border border-gray-100 p-4 z-50">
             <div class="flex items-center justify-between mb-3">
               <h3 class="font-bold text-sm">选择目的地</h3>
-              <span class="text-xs text-gray-400">支持全球9个城市</span>
+              <span class="text-xs text-gray-400">支持全球9个城市 + 自定义搜索</span>
+            </div>
+            <div class="mb-3">
+              <input type="text" id="customCityInput" class="w-full px-4 py-2 bg-gray-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary" placeholder="输入任意城市名，如：伦敦、纽约、迪拜..." onkeydown="if(event.key==='Enter')addCustomCity()">
+              <button class="w-full mt-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-red-500 transition" onclick="addCustomCity()">+ 添加自定义城市</button>
             </div>
             <div class="grid grid-cols-3 gap-2" id="cityGrid">
               <!-- 动态生成 -->
@@ -1486,6 +1490,197 @@ const cityDatabase = {
 
 </script>
 <script>
+// ==================== 自定义城市生成 ====================
+function generateCustomMapConfig(cityName) {
+  return {
+    seaColor: '#E3F2FD',
+    landColor: '#C8E6C9',
+    landStroke: '#81C784',
+    landPath: 'M 150 120 L 650 120 Q 700 150 700 250 Q 700 380 620 400 L 180 400 Q 120 380 120 280 Q 120 180 150 120 Z',
+    extraLand: [],
+    islands: [],
+    parks: [
+      { cx: 350, cy: 250, r: 40, fill: '#81C784', op: 0.3, label: '' },
+      { cx: 550, cy: 300, r: 25, fill: '#81C784', op: 0.3, label: '' }
+    ],
+    streets: [
+      { d: 'M 150 200 L 700 200', w: 3, color: '#fff', op: 0.6 },
+      { d: 'M 150 300 L 700 300', w: 3, color: '#fff', op: 0.6 },
+      { d: 'M 300 120 L 300 400', w: 3, color: '#fff', op: 0.6 },
+      { d: 'M 500 120 L 500 400', w: 3, color: '#fff', op: 0.6 },
+      { d: 'M 150 250 L 700 250', w: 2, color: '#fff', op: 0.4, dash: '8 4' },
+      { d: 'M 400 120 L 400 400', w: 2, color: '#fff', op: 0.4, dash: '8 4' }
+    ],
+    streetNames: [
+      { x: 400, y: 195, text: 'Main Street', rotate: 0 },
+      { x: 295, y: 260, text: 'Center Ave', rotate: -90 },
+      { x: 495, y: 260, text: 'Park Road', rotate: -90 }
+    ]
+  };
+}
+
+function generateCustomCity(cityName) {
+  // 城市到国家/国旗映射
+  const cityCountryMap = {
+    '伦敦': { country: '英国', flag: '🇬🇧', currency: '英镑 (GBP)', exchangeRate: '1 CNY ≈ 0.11 GBP', currencySymbol: '£', tempRange: [8, 23] },
+    '曼彻斯特': { country: '英国', flag: '🇬🇧', currency: '英镑 (GBP)', exchangeRate: '1 CNY ≈ 0.11 GBP', currencySymbol: '£', tempRange: [7, 20] },
+    '爱丁堡': { country: '英国', flag: '🇬🇧', currency: '英镑 (GBP)', exchangeRate: '1 CNY ≈ 0.11 GBP', currencySymbol: '£', tempRange: [5, 18] },
+    '纽约': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [2, 29] },
+    '洛杉矶': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [14, 28] },
+    '旧金山': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [10, 21] },
+    '芝加哥': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [-3, 28] },
+    '拉斯维加斯': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [5, 40] },
+    '夏威夷': { country: '美国', flag: '🇺🇸', currency: '美元 (USD)', exchangeRate: '1 CNY ≈ 0.14 USD', currencySymbol: '$', tempRange: [22, 31] },
+    '巴黎': { country: '法国', flag: '🇫🇷', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [3, 25] },
+    '尼斯': { country: '法国', flag: '🇫🇷', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [8, 28] },
+    '里昂': { country: '法国', flag: '🇫🇷', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [2, 26] },
+    '马赛': { country: '法国', flag: '🇫🇷', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [5, 28] },
+    '罗马': { country: '意大利', flag: '🇮🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [5, 32] },
+    '米兰': { country: '意大利', flag: '🇮🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [1, 30] },
+    '佛罗伦萨': { country: '意大利', flag: '🇮🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [5, 31] },
+    '威尼斯': { country: '意大利', flag: '🇮🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [0, 28] },
+    '柏林': { country: '德国', flag: '🇩🇪', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [0, 25] },
+    '慕尼黑': { country: '德国', flag: '🇩🇪', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [-2, 24] },
+    '法兰克福': { country: '德国', flag: '🇩🇪', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [1, 25] },
+    '汉堡': { country: '德国', flag: '🇩🇪', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [0, 22] },
+    '悉尼': { country: '澳大利亚', flag: '🇦🇺', currency: '澳元 (AUD)', exchangeRate: '1 CNY ≈ 0.21 AUD', currencySymbol: 'A$', tempRange: [12, 26] },
+    '墨尔本': { country: '澳大利亚', flag: '🇦🇺', currency: '澳元 (AUD)', exchangeRate: '1 CNY ≈ 0.21 AUD', currencySymbol: 'A$', tempRange: [10, 26] },
+    '迪拜': { country: '阿联酋', flag: '🇦🇪', currency: '迪拉姆 (AED)', exchangeRate: '1 CNY ≈ 0.51 AED', currencySymbol: 'AED', tempRange: [18, 42] },
+    '阿布扎比': { country: '阿联酋', flag: '🇦🇪', currency: '迪拉姆 (AED)', exchangeRate: '1 CNY ≈ 0.51 AED', currencySymbol: 'AED', tempRange: [17, 40] },
+    '开罗': { country: '埃及', flag: '🇪🇬', currency: '埃及镑 (EGP)', exchangeRate: '1 CNY ≈ 6.9 EGP', currencySymbol: 'E£', tempRange: [14, 35] },
+    '釜山': { country: '韩国', flag: '🇰🇷', currency: '韩元 (KRW)', exchangeRate: '1 CNY ≈ 189 KRW', currencySymbol: '₩', tempRange: [2, 28] },
+    '济州岛': { country: '韩国', flag: '🇰🇷', currency: '韩元 (KRW)', exchangeRate: '1 CNY ≈ 189 KRW', currencySymbol: '₩', tempRange: [5, 30] },
+    '清迈': { country: '泰国', flag: '🇹🇭', currency: '泰铢 (THB)', exchangeRate: '1 CNY ≈ 5.0 THB', currencySymbol: '฿', tempRange: [20, 36] },
+    '普吉岛': { country: '泰国', flag: '🇹🇭', currency: '泰铢 (THB)', exchangeRate: '1 CNY ≈ 5.0 THB', currencySymbol: '฿', tempRange: [25, 33] },
+    '京都': { country: '日本', flag: '🇯🇵', currency: '日元 (JPY)', exchangeRate: '1 CNY ≈ 21 JPY', currencySymbol: '¥', tempRange: [4, 33] },
+    '冲绳': { country: '日本', flag: '🇯🇵', currency: '日元 (JPY)', exchangeRate: '1 CNY ≈ 21 JPY', currencySymbol: '¥', tempRange: [18, 30] },
+    '北海道': { country: '日本', flag: '🇯🇵', currency: '日元 (JPY)', exchangeRate: '1 CNY ≈ 21 JPY', currencySymbol: '¥', tempRange: [-5, 28] },
+    '香港': { country: '中国', flag: '🇨🇳', currency: '港币 (HKD)', exchangeRate: '1 CNY ≈ 1.08 HKD', currencySymbol: 'HK$', tempRange: [16, 30] },
+    '台北': { country: '中国', flag: '🇨🇳', currency: '新台币 (NTD)', exchangeRate: '1 CNY ≈ 4.4 NTD', currencySymbol: 'NT$', tempRange: [16, 33] },
+    '澳门': { country: '中国', flag: '🇨🇳', currency: '澳门元 (MOP)', exchangeRate: '1 CNY ≈ 1.12 MOP', currencySymbol: 'MOP$', tempRange: [16, 31] },
+    '吉隆坡': { country: '马来西亚', flag: '🇲🇾', currency: '林吉特 (MYR)', exchangeRate: '1 CNY ≈ 0.65 MYR', currencySymbol: 'RM', tempRange: [25, 33] },
+    '巴厘岛': { country: '印尼', flag: '🇮🇩', currency: '印尼盾 (IDR)', exchangeRate: '1 CNY ≈ 2200 IDR', currencySymbol: 'Rp', tempRange: [24, 31] },
+    '雅加达': { country: '印尼', flag: '🇮🇩', currency: '印尼盾 (IDR)', exchangeRate: '1 CNY ≈ 2200 IDR', currencySymbol: 'Rp', tempRange: [25, 33] },
+    '新德里': { country: '印度', flag: '🇮🇳', currency: '印度卢比 (INR)', exchangeRate: '1 CNY ≈ 11.6 INR', currencySymbol: '₹', tempRange: [14, 40] },
+    '孟买': { country: '印度', flag: '🇮🇳', currency: '印度卢比 (INR)', exchangeRate: '1 CNY ≈ 11.6 INR', currencySymbol: '₹', tempRange: [22, 35] },
+    '莫斯科': { country: '俄罗斯', flag: '🇷🇺', currency: '卢布 (RUB)', exchangeRate: '1 CNY ≈ 13 RUB', currencySymbol: '₽', tempRange: [-10, 25] },
+    '阿姆斯特丹': { country: '荷兰', flag: '🇳🇱', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [2, 22] },
+    '马德里': { country: '西班牙', flag: '🇪🇸', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [4, 34] },
+    '苏黎世': { country: '瑞士', flag: '🇨🇭', currency: '瑞士法郎 (CHF)', exchangeRate: '1 CNY ≈ 0.12 CHF', currencySymbol: 'CHF', tempRange: [-1, 25] },
+    '维也纳': { country: '奥地利', flag: '🇦🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [0, 26] },
+    '布拉格': { country: '捷克', flag: '🇨🇿', currency: '克朗 (CZK)', exchangeRate: '1 CNY ≈ 3.2 CZK', currencySymbol: 'Kč', tempRange: [-2, 25] },
+    '里斯本': { country: '葡萄牙', flag: '🇵🇹', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [10, 29] },
+    '雅典': { country: '希腊', flag: '🇬🇷', currency: '欧元 (EUR)', exchangeRate: '1 CNY ≈ 0.13 EUR', currencySymbol: '€', tempRange: [10, 33] },
+    '雷克雅未克': { country: '冰岛', flag: '🇮🇸', currency: '冰岛克朗 (ISK)', exchangeRate: '1 CNY ≈ 19 ISK', currencySymbol: 'ISK', tempRange: [-2, 13] },
+    '特拉维夫': { country: '以色列', flag: '🇮🇱', currency: '谢克尔 (ILS)', exchangeRate: '1 CNY ≈ 0.52 ILS', currencySymbol: '₪', tempRange: [12, 30] },
+    '开普敦': { country: '南非', flag: '🇿🇦', currency: '兰特 (ZAR)', exchangeRate: '1 CNY ≈ 2.6 ZAR', currencySymbol: 'R', tempRange: [10, 26] },
+    '里约热内卢': { country: '巴西', flag: '🇧🇷', currency: '雷亚尔 (BRL)', exchangeRate: '1 CNY ≈ 0.78 BRL', currencySymbol: 'R$', tempRange: [20, 32] },
+    '布宜诺斯艾利斯': { country: '阿根廷', flag: '🇦🇷', currency: '比索 (ARS)', exchangeRate: '1 CNY ≈ 130 ARS', currencySymbol: 'AR$', tempRange: [10, 28] },
+    '墨西哥城': { country: '墨西哥', flag: '🇲🇽', currency: '比索 (MXN)', exchangeRate: '1 CNY ≈ 2.5 MXN', currencySymbol: 'MX$', tempRange: [10, 25] },
+    '多伦多': { country: '加拿大', flag: '🇨🇦', currency: '加元 (CAD)', exchangeRate: '1 CNY ≈ 0.19 CAD', currencySymbol: 'C$', tempRange: [-7, 27] },
+    '温哥华': { country: '加拿大', flag: '🇨🇦', currency: '加元 (CAD)', exchangeRate: '1 CNY ≈ 0.19 CAD', currencySymbol: 'C$', tempRange: [3, 23] }
+  };
+
+  const info = cityCountryMap[cityName] || { country: '海外', flag: '🌍', currency: '当地货币', exchangeRate: '请查询实时汇率', currencySymbol: '$', tempRange: [10, 25] };
+  const cs = info.currencySymbol;
+  const avgTemp = Math.round((info.tempRange[0] + info.tempRange[1]) / 2);
+
+  // 生成景点
+  const spotTemplates = [
+    { name: `${cityName}老城区`, type: 'attraction', icon: '\uf3c5', scene: '历史中心', desc: `${cityName}最古老的历史街区，石板路两旁是保存完好的传统建筑，漫步其间仿佛穿越时光。` },
+    { name: `${cityName}中央广场`, type: 'food', icon: '\uf2e7', scene: '城市心脏', desc: `${cityName}的心脏地带，广场四周环绕着标志性建筑和咖啡馆，是当地人社交和游客集散的中心。` },
+    { name: `${cityName}观景台`, type: 'checkin', icon: '\uf030', scene: '全城俯瞰', desc: `${cityName}最佳观景点，可360°俯瞰城市天际线与远方地平线，日出日落时分尤为壮观。` },
+    { name: `${cityName}国家博物馆`, type: 'attraction', icon: '\uf3c5', scene: '文化瑰宝', desc: `${cityName}最重要的博物馆，馆藏丰富，涵盖艺术、历史和自然，是了解当地文化的必访之地。` },
+    { name: `${cityName}中央公园`, type: 'attraction', icon: '\uf3c5', scene: '城市绿肺', desc: `${cityName}最大的城市公园，绿树成荫、湖泊点缀，是当地人休闲放松的理想去处。` },
+    { name: `${cityName}特色市场`, type: 'food', icon: '\uf2e7', scene: '烟火气息', desc: `${cityName}最热闹的本地市场，手工艺品、特色小吃、香料鲜花应有尽有，体验最地道的市井生活。` },
+    { name: `${cityName}河滨步道`, type: 'checkin', icon: '\uf030', scene: '水岸风光', desc: `${cityName}最美的水岸步道，沿线风景如画，夕阳西下时分尤为迷人，是散步和拍照的绝佳去处。` },
+    { name: `${cityName}大教堂`, type: 'attraction', icon: '\uf3c5', scene: '信仰殿堂', desc: `${cityName}标志性的宗教建筑，宏伟的建筑风格和精美的内部装饰令人叹为观止。` }
+  ];
+
+  // 在 800x500 画布上合理分布景点坐标
+  const positions = [
+    { x: 200, y: 180 }, { x: 400, y: 250 }, { x: 550, y: 150 },
+    { x: 300, y: 320 }, { x: 500, y: 350 }, { x: 150, y: 280 },
+    { x: 600, y: 300 }, { x: 350, y: 150 }
+  ];
+
+  const spots = {};
+  spotTemplates.forEach((tpl, i) => {
+    const key = 'custom_spot_' + i;
+    spots[key] = { ...tpl, x: positions[i].x, y: positions[i].y, img: '' };
+  });
+
+  const spotNames = spotTemplates.map(s => s.name);
+
+  // 生成3天行程
+  const itinerary = {
+    1: [
+      { time: '09:00', spot: spotNames[0], duration: '2.5小时', transport: '公交', from: '酒店', dist: '3km', cost: '免费', detail: `${cityName}老城区漫步`, tags: ['必去','文化'] },
+      { time: '12:00', spot: spotNames[1], duration: '1.5小时', transport: '步行', from: spotNames[0], dist: '800m', cost: '免费', detail: '广场周边用餐休憩', tags: ['休闲','美食'] },
+      { time: '14:00', spot: spotNames[3], duration: '2小时', transport: '地铁', from: spotNames[1], dist: '2km', cost: `${cs}15`, detail: '探索当地历史文化', tags: ['文化','必去'] },
+      { time: '17:00', spot: spotNames[5], duration: '1.5小时', transport: '步行', from: spotNames[3], dist: '1km', cost: '免费', detail: '逛本地市场，品小吃', tags: ['美食','体验'] }
+    ],
+    2: [
+      { time: '09:00', spot: spotNames[2], duration: '2小时', transport: '出租车', from: '酒店', dist: '5km', cost: `${cs}20`, detail: '登顶俯瞰城市全景', tags: ['出片','全景'] },
+      { time: '11:30', spot: spotNames[4], duration: '2小时', transport: '地铁', from: spotNames[2], dist: '4km', cost: `${cs}5`, detail: '公园散步，享受自然', tags: ['休闲','自然'] },
+      { time: '14:30', spot: spotNames[7], duration: '1.5小时', transport: '步行', from: spotNames[4], dist: '1.5km', cost: `${cs}10`, detail: '参观标志性建筑', tags: ['建筑','文化'] },
+      { time: '17:00', spot: spotNames[6], duration: '2小时', transport: '步行', from: spotNames[7], dist: '1km', cost: '免费', detail: '水岸散步，等日落', tags: ['日落','出片'] }
+    ],
+    3: [
+      { time: '09:30', spot: spotNames[0], duration: '1.5小时', transport: '公交', from: '酒店', dist: '3km', cost: `${cs}3`, detail: '老城区二次探索，拍细节', tags: ['拍照','文化'] },
+      { time: '12:00', spot: spotNames[5], duration: '2小时', transport: '地铁', from: spotNames[0], dist: '2km', cost: '免费', detail: '市场午餐 + 买伴手礼', tags: ['美食','购物'] },
+      { time: '15:00', spot: spotNames[3], duration: '2小时', transport: '步行', from: spotNames[5], dist: '1.5km', cost: `${cs}15`, detail: '博物馆深度游', tags: ['文化','必去'] }
+    ]
+  };
+
+  // 生成酒店
+  const isExpensive = ['£', '€', 'CHF', 'CHF'].includes(cs);
+  const priceLow = isExpensive ? `${cs}60-100` : `${cs}200-350`;
+  const priceMid = isExpensive ? `${cs}120-200` : `${cs}400-600`;
+  const priceHigh = isExpensive ? `${cs}250-450` : `${cs}600-1000`;
+
+  const hotels = [
+    { name: `${cityName}精品酒店`, price: `${priceLow}/晚`, rating: 8.6, tags: ['性价比', '市中心'], image: '🏨', source: 'xhs' },
+    { name: `${cityName}设计酒店`, price: `${priceMid}/晚`, rating: 9.0, tags: ['设计感', '网红'], image: '🎨', source: 'dy' },
+    { name: `${cityName}豪华酒店`, price: `${priceHigh}/晚`, rating: 9.5, tags: ['奢华', '地标'], image: '🏛️', source: 'xhs' }
+  ];
+
+  // 生成美食
+  const foods = [
+    { name: `${cityName}特色烤肉`, shop: `${cityName}老字号餐厅`, price: `${cs}15-25`, tags: ['必吃', '当地特色'], emoji: '🥩', source: 'dy' },
+    { name: `${cityName}海鲜拼盘`, shop: `${cityName}海港餐厅`, price: `${cs}20-35`, tags: ['海鲜', '新鲜'], emoji: '🦐', source: 'xhs' },
+    { name: `${cityName}传统甜点`, shop: `${cityName}百年甜品店`, price: `${cs}5-10`, tags: ['甜品', '伴手礼'], emoji: '🍰', source: 'dy' },
+    { name: `${cityName}街头小吃`, shop: `${cityName}夜市摊位`, price: `${cs}3-8`, tags: ['街头', '平价'], emoji: '🍢', source: 'xhs' },
+    { name: `${cityName}特色饮品`, shop: `${cityName}网红咖啡店`, price: `${cs}5-12`, tags: ['必喝', '打卡'], emoji: '☕', source: 'dy' }
+  ];
+
+  // 生成打卡点
+  const checkins = [
+    { name: `${cityName}天际线`, desc: '城市最美天际线全景', color: 'from-amber-400 to-orange-500' },
+    { name: `${cityName}老街巷`, desc: '色彩斑斓的特色街巷', color: 'from-pink-400 to-rose-500' },
+    { name: `${cityName}日落`, desc: '绝美日落观赏地', color: 'from-sky-400 to-blue-500' },
+    { name: `${cityName}夜景`, desc: '璀璨的城市夜景观赏', color: 'from-violet-400 to-purple-500' }
+  ];
+
+  return {
+    name: cityName,
+    nameEn: cityName,
+    country: info.country,
+    flag: info.flag,
+    currency: info.currency,
+    exchangeRate: info.exchangeRate,
+    bestSeason: '春秋两季最佳',
+    avgTemp: `约${avgTemp}°C`,
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots,
+    itinerary,
+    hotels,
+    foods,
+    checkins
+  };
+}
+
 // ==================== 数据定义 ====================
 let currentCity = 'xiamen';
 let tripData = cityDatabase[currentCity];
@@ -1556,6 +1751,31 @@ function switchCity(key) {
   renderCheckins();
   renderTransport(currentDay);
   resetMap();
+}
+
+function addCustomCity() {
+  const input = document.getElementById('customCityInput');
+  const cityName = input.value.trim();
+  if (!cityName) return;
+
+  // 检查是否已存在（预设城市或已添加的自定义城市）
+  const existingKey = Object.keys(cityDatabase).find(k => cityDatabase[k].name === cityName);
+  if (existingKey) {
+    switchCity(existingKey);
+    input.value = '';
+    return;
+  }
+
+  // 生成自定义城市数据
+  const cityKey = 'custom_' + Date.now();
+  const cityData = generateCustomCity(cityName);
+  cityDatabase[cityKey] = cityData;
+
+  // 生成地图配置
+  cityMapConfig[cityKey] = generateCustomMapConfig(cityName);
+
+  switchCity(cityKey);
+  input.value = '';
 }
 
 function updateCityInfo() {
