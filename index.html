@@ -1,0 +1,2849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>旅行攻略工作台 - 智能行程规划</title>
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body { font-family: 'Noto Sans SC', sans-serif; background: #f0f2f5; }
+    .scrollbar-hide::-webkit-scrollbar { display: none; }
+    .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    .map-pin { animation: bounce 2s infinite; }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    .card-hover { transition: all 0.3s ease; }
+    .card-hover:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(0,0,0,0.15); }
+    .timeline-line { position: absolute; left: 20px; top: 0; bottom: 0; width: 2px; background: linear-gradient(to bottom, #FF6B6B, #4ECDC4); }
+    .route-path { stroke-dasharray: 8; animation: dash 20s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -200; } }
+    /* 地图缩放与拖拽 */
+    #mapWrapper { cursor: grab; user-select: none; }
+    #mapWrapper.dragging { cursor: grabbing; }
+    #mapWorld { transition: transform 0.3s ease; transform-origin: 0 0; }
+    #mapWorld.no-transition { transition: none; }
+    .zoom-level-pill { transition: all 0.3s ease; }
+    .zoom-level-pill.active { background: #FF6B6B; color: white; transform: scale(1.1); }
+    .map-tag { cursor: pointer; }
+    .map-tag .tag-circle { transition: r 0.2s ease, stroke-width 0.2s ease; }
+    .map-tag:hover .tag-circle { stroke-width: 3; }
+    .map-tag text.label { pointer-events: none; transition: fill 0.2s ease; }
+    .map-tag:hover text.label { fill: #FF6B6B; }
+    /* 弹窗 */
+    #spotModal { transition: opacity 0.3s ease; }
+    #spotModal.hidden-modal { opacity: 0; pointer-events: none; }
+    .modal-scale-in { animation: modalIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.85) translateY(20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    /* 街道实景样式 */
+    .street-layer { opacity: 0; transition: opacity 0.4s ease; pointer-events: none; }
+    .street-layer.visible { opacity: 1; }
+    .building-block { transition: fill 0.3s ease; }
+    .building-block:hover { fill: #FFD54F; }
+    /* 目的地标签删除按钮 */
+    .spot-chip { display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s ease; }
+    .spot-chip .chip-remove { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 9px; line-height: 1; opacity: 0.6; transition: all 0.2s ease; }
+    .spot-chip:hover .chip-remove { opacity: 1; transform: scale(1.15); }
+    .spot-chip.removing { animation: chipOut 0.3s ease forwards; }
+    @keyframes chipOut { to { opacity: 0; transform: scale(0.5); } }
+    .spot-chip.adding { animation: chipIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes chipIn { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: scale(1); } }
+    /* 添加目的地面板 */
+    .add-spot-panel { max-height: 0; overflow: hidden; transition: max-height 0.3s ease, opacity 0.2s ease; opacity: 0; }
+    .add-spot-panel.open { max-height: 200px; opacity: 1; }
+    .add-spot-option { transition: all 0.15s ease; cursor: pointer; }
+    .add-spot-option:hover { transform: translateX(2px); }
+    .fade-in { animation: fadeIn 0.5s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .source-tag-xhs { background: #FF2442; color: white; }
+    .source-tag-dy { background: #000000; color: #00F2EA; }
+    .day-tab.active { background: #FF6B6B; color: white; border-color: #FF6B6B; }
+    .transport-icon { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .checkin-badge { background: linear-gradient(135deg, #FF6B6B, #FF8E53); }
+    .food-badge { background: linear-gradient(135deg, #4ECDC4, #44A08D); }
+    .hotel-badge { background: linear-gradient(135deg, #667eea, #764ba2); }
+    /* ====== 行程编辑器 ====== */
+    #dayEditorOverlay { transition: opacity 0.3s ease; }
+    #dayEditorOverlay.hidden-editor { opacity: 0; pointer-events: none; }
+    .editor-card-in { animation: editorCardIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes editorCardIn { from { opacity: 0; transform: translateY(15px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .editor-item { transition: all 0.25s ease; }
+    .editor-item.dragging-item { opacity: 0.4; transform: scale(0.98); }
+    .editor-item.drag-over-top { border-top: 3px solid #FF6B6B !important; margin-top: -2px; }
+    .editor-item.drag-over-bottom { border-bottom: 3px solid #FF6B6B !important; margin-bottom: -2px; }
+    .drag-handle { cursor: grab; user-select: none; transition: color 0.2s ease; }
+    .drag-handle:active { cursor: grabbing; }
+    .drag-handle:hover { color: #FF6B6B; }
+    .edit-field { transition: all 0.2s ease; }
+    .edit-field:focus { box-shadow: 0 0 0 2px rgba(255,107,107,0.2); border-color: #FF6B6B; }
+    .editor-tag { display: inline-flex; align-items: center; gap: 3px; transition: all 0.2s ease; }
+    .editor-tag .tag-remove { cursor: pointer; opacity: 0.5; font-size: 8px; }
+    .editor-tag .tag-remove:hover { opacity: 1; color: #FF6B6B; }
+    .editor-add-btn { transition: all 0.2s ease; border: 2px dashed #E0E0E0; }
+    .editor-add-btn:hover { border-color: #FF6B6B; background: rgba(255,107,107,0.05); }
+    .seq-badge { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; flex-shrink: 0; }
+    .edit-tab-btn { transition: all 0.2s ease; }
+    .edit-tab-btn.active { background: #FF6B6B; color: white; }
+    /* ====== 城市选择器 ====== */
+    .city-dropdown { transition: all 0.3s ease; transform-origin: top; }
+    .city-dropdown.hidden-dropdown { opacity: 0; transform: scaleY(0.9); pointer-events: none; }
+    .city-card { transition: all 0.2s ease; }
+    .city-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,0.12); }
+    .city-card.active-city { border-color: #FF6B6B; background: rgba(255,107,107,0.05); }
+    /* ====== 搜索弹窗 ====== */
+    #searchOverlay { transition: opacity 0.3s ease; }
+    #searchOverlay.hidden-search { opacity: 0; pointer-events: none; }
+    .search-result-card { animation: searchCardIn 0.4s ease backwards; }
+    @keyframes searchCardIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+    .search-tab { transition: all 0.2s ease; }
+    .search-tab.active { background: #FF6B6B; color: white; }
+    .loading-dot { animation: loadingPulse 1.2s ease-in-out infinite; }
+    .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes loadingPulse { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+    /* ====== AI生成弹窗 ====== */
+    #aiOverlay { transition: opacity 0.3s ease; }
+    #aiOverlay.hidden-ai { opacity: 0; pointer-events: none; }
+    .ai-preference-chip { transition: all 0.2s ease; cursor: pointer; }
+    .ai-preference-chip.selected { background: #FF6B6B; color: white; border-color: #FF6B6B; }
+    .ai-generate-bar { animation: aiProgress 2s ease-in-out; }
+    @keyframes aiProgress { from { width: 0%; } to { width: 100%; } }
+    .ai-day-card { animation: aiDayIn 0.5s ease backwards; }
+    @keyframes aiDayIn { from { opacity: 0; transform: translateX(-15px); } to { opacity: 1; transform: translateX(0); } }
+  
+
+    body { font-family: 'Noto Sans SC', sans-serif; background: #f0f2f5; }
+    .scrollbar-hide::-webkit-scrollbar { display: none; }
+    .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+    .map-pin { animation: bounce 2s infinite; }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    .card-hover { transition: all 0.3s ease; }
+    .card-hover:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(0,0,0,0.15); }
+    .timeline-line { position: absolute; left: 20px; top: 0; bottom: 0; width: 2px; background: linear-gradient(to bottom, #FF6B6B, #4ECDC4); }
+    .route-path { stroke-dasharray: 8; animation: dash 20s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -200; } }
+    /* 地图缩放与拖拽 */
+    #mapWrapper { cursor: grab; user-select: none; }
+    #mapWrapper.dragging { cursor: grabbing; }
+    #mapWorld { transition: transform 0.3s ease; transform-origin: 0 0; }
+    #mapWorld.no-transition { transition: none; }
+    .zoom-level-pill { transition: all 0.3s ease; }
+    .zoom-level-pill.active { background: #FF6B6B; color: white; transform: scale(1.1); }
+    .map-tag { cursor: pointer; }
+    .map-tag .tag-circle { transition: r 0.2s ease, stroke-width 0.2s ease; }
+    .map-tag:hover .tag-circle { stroke-width: 3; }
+    .map-tag text.label { pointer-events: none; transition: fill 0.2s ease; }
+    .map-tag:hover text.label { fill: #FF6B6B; }
+    /* 弹窗 */
+    #spotModal { transition: opacity 0.3s ease; }
+    #spotModal.hidden-modal { opacity: 0; pointer-events: none; }
+    .modal-scale-in { animation: modalIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.85) translateY(20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    /* 街道实景样式 */
+    .street-layer { opacity: 0; transition: opacity 0.4s ease; pointer-events: none; }
+    .street-layer.visible { opacity: 1; }
+    .building-block { transition: fill 0.3s ease; }
+    .building-block:hover { fill: #FFD54F; }
+    /* 目的地标签删除按钮 */
+    .spot-chip { display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s ease; }
+    .spot-chip .chip-remove { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 9px; line-height: 1; opacity: 0.6; transition: all 0.2s ease; }
+    .spot-chip:hover .chip-remove { opacity: 1; transform: scale(1.15); }
+    .spot-chip.removing { animation: chipOut 0.3s ease forwards; }
+    @keyframes chipOut { to { opacity: 0; transform: scale(0.5); } }
+    .spot-chip.adding { animation: chipIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes chipIn { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: scale(1); } }
+    /* 添加目的地面板 */
+    .add-spot-panel { max-height: 0; overflow: hidden; transition: max-height 0.3s ease, opacity 0.2s ease; opacity: 0; }
+    .add-spot-panel.open { max-height: 200px; opacity: 1; }
+    .add-spot-option { transition: all 0.15s ease; cursor: pointer; }
+    .add-spot-option:hover { transform: translateX(2px); }
+    .fade-in { animation: fadeIn 0.5s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .source-tag-xhs { background: #FF2442; color: white; }
+    .source-tag-dy { background: #000000; color: #00F2EA; }
+    .day-tab.active { background: #FF6B6B; color: white; border-color: #FF6B6B; }
+    .transport-icon { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .checkin-badge { background: linear-gradient(135deg, #FF6B6B, #FF8E53); }
+    .food-badge { background: linear-gradient(135deg, #4ECDC4, #44A08D); }
+    .hotel-badge { background: linear-gradient(135deg, #667eea, #764ba2); }
+    /* ====== 行程编辑器 ====== */
+    #dayEditorOverlay { transition: opacity 0.3s ease; }
+    #dayEditorOverlay.hidden-editor { opacity: 0; pointer-events: none; }
+    .editor-card-in { animation: editorCardIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    @keyframes editorCardIn { from { opacity: 0; transform: translateY(15px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .editor-item { transition: all 0.25s ease; }
+    .editor-item.dragging-item { opacity: 0.4; transform: scale(0.98); }
+    .editor-item.drag-over-top { border-top: 3px solid #FF6B6B !important; margin-top: -2px; }
+    .editor-item.drag-over-bottom { border-bottom: 3px solid #FF6B6B !important; margin-bottom: -2px; }
+    .drag-handle { cursor: grab; user-select: none; transition: color 0.2s ease; }
+    .drag-handle:active { cursor: grabbing; }
+    .drag-handle:hover { color: #FF6B6B; }
+    .edit-field { transition: all 0.2s ease; }
+    .edit-field:focus { box-shadow: 0 0 0 2px rgba(255,107,107,0.2); border-color: #FF6B6B; }
+    .editor-tag { display: inline-flex; align-items: center; gap: 3px; transition: all 0.2s ease; }
+    .editor-tag .tag-remove { cursor: pointer; opacity: 0.5; font-size: 8px; }
+    .editor-tag .tag-remove:hover { opacity: 1; color: #FF6B6B; }
+    .editor-add-btn { transition: all 0.2s ease; border: 2px dashed #E0E0E0; }
+    .editor-add-btn:hover { border-color: #FF6B6B; background: rgba(255,107,107,0.05); }
+    .seq-badge { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; flex-shrink: 0; }
+    .edit-tab-btn { transition: all 0.2s ease; }
+    .edit-tab-btn.active { background: #FF6B6B; color: white; }
+    /* ====== 城市选择器 ====== */
+    .city-dropdown { transition: all 0.3s ease; transform-origin: top; }
+    .city-dropdown.hidden-dropdown { opacity: 0; transform: scaleY(0.9); pointer-events: none; }
+    .city-card { transition: all 0.2s ease; }
+    .city-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,0.12); }
+    .city-card.active-city { border-color: #FF6B6B; background: rgba(255,107,107,0.05); }
+    /* ====== 搜索弹窗 ====== */
+    #searchOverlay { transition: opacity 0.3s ease; }
+    #searchOverlay.hidden-search { opacity: 0; pointer-events: none; }
+    .search-result-card { animation: searchCardIn 0.4s ease backwards; }
+    @keyframes searchCardIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+    .search-tab { transition: all 0.2s ease; }
+    .search-tab.active { background: #FF6B6B; color: white; }
+    .loading-dot { animation: loadingPulse 1.2s ease-in-out infinite; }
+    .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes loadingPulse { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+    /* ====== AI生成弹窗 ====== */
+    #aiOverlay { transition: opacity 0.3s ease; }
+    #aiOverlay.hidden-ai { opacity: 0; pointer-events: none; }
+    .ai-preference-chip { transition: all 0.2s ease; cursor: pointer; }
+    .ai-preference-chip.selected { background: #FF6B6B; color: white; border-color: #FF6B6B; }
+    .ai-generate-bar { animation: aiProgress 2s ease-in-out; }
+    @keyframes aiProgress { from { width: 0%; } to { width: 100%; } }
+    .ai-day-card { animation: aiDayIn 0.5s ease backwards; }
+    @keyframes aiDayIn { from { opacity: 0; transform: translateX(-15px); } to { opacity: 1; transform: translateX(0); } }
+  
+*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Noto Sans SC, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.bottom-3{bottom:0.75rem}.bottom-6{bottom:1.5rem}.left-1\/2{left:50%}.left-3{left:0.75rem}.right-0{right:0px}.right-3{right:0.75rem}.top-0{top:0px}.top-1\/2{top:50%}.top-3{top:0.75rem}.top-full{top:100%}.-left-8{left:-2rem}.top-1{top:0.25rem}.z-10{z-index:10}.z-40{z-index:40}.z-50{z-index:50}.z-\[100\]{z-index:100}.col-span-3{grid-column:span 3 / span 3}.col-span-6{grid-column:span 6 / span 6}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-2{margin-bottom:0.5rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mb-5{margin-bottom:1.25rem}.mb-6{margin-bottom:1.5rem}.mr-1{margin-right:0.25rem}.mr-2{margin-right:0.5rem}.mt-2{margin-top:0.5rem}.mt-3{margin-top:0.75rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-16{height:4rem}.h-2{height:0.5rem}.h-3{height:0.75rem}.h-9{height:2.25rem}.h-\[calc\(100\%-40px\)\]{height:calc(100% - 40px)}.h-full{height:100%}.h-12{height:3rem}.h-4{height:1rem}.h-6{height:1.5rem}.h-8{height:2rem}.max-h-\[90vh\]{max-height:90vh}.max-h-32{max-height:8rem}.w-10{width:2.5rem}.w-16{width:4rem}.w-3{width:0.75rem}.w-9{width:2.25rem}.w-\[420px\]{width:420px}.w-\[520px\]{width:520px}.w-\[680px\]{width:680px}.w-\[760px\]{width:760px}.w-full{width:100%}.w-12{width:3rem}.w-2{width:0.5rem}.w-4{width:1rem}.w-6{width:1.5rem}.w-px{width:1px}.min-w-0{min-width:0px}.max-w-\[1600px\]{max-width:1600px}.max-w-\[90\%\]{max-width:90%}.max-w-\[95vw\]{max-width:95vw}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes spin{to{transform:rotate(360deg)}}.animate-spin{animation:spin 1s linear infinite}.cursor-pointer{cursor:pointer}.grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.rounded{border-radius:0.25rem}.rounded-md{border-radius:0.375rem}.border{border-width:1px}.border-4{border-width:4px}.border-2{border-width:2px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-gray-100{--tw-border-opacity:1;border-color:rgb(243 244 246 / var(--tw-border-opacity, 1))}.border-gray-200{--tw-border-opacity:1;border-color:rgb(229 231 235 / var(--tw-border-opacity, 1))}.border-primary\/20{border-color:rgb(255 107 107 / 0.2)}.border-primary\/30{border-color:rgb(255 107 107 / 0.3)}.border-transparent{border-color:transparent}.border-white{--tw-border-opacity:1;border-color:rgb(255 255 255 / var(--tw-border-opacity, 1))}.border-white\/40{border-color:rgb(255 255 255 / 0.4)}.border-t-primary{--tw-border-opacity:1;border-top-color:rgb(255 107 107 / var(--tw-border-opacity, 1))}.bg-black\/40{background-color:rgb(0 0 0 / 0.4)}.bg-black\/50{background-color:rgb(0 0 0 / 0.5)}.bg-blue-100{--tw-bg-opacity:1;background-color:rgb(219 234 254 / var(--tw-bg-opacity, 1))}.bg-blue-50{--tw-bg-opacity:1;background-color:rgb(239 246 255 / var(--tw-bg-opacity, 1))}.bg-gray-100{--tw-bg-opacity:1;background-color:rgb(243 244 246 / var(--tw-bg-opacity, 1))}.bg-gray-50{--tw-bg-opacity:1;background-color:rgb(249 250 251 / var(--tw-bg-opacity, 1))}.bg-orange-100{--tw-bg-opacity:1;background-color:rgb(255 237 213 / var(--tw-bg-opacity, 1))}.bg-primary{--tw-bg-opacity:1;background-color:rgb(255 107 107 / var(--tw-bg-opacity, 1))}.bg-purple-500{--tw-bg-opacity:1;background-color:rgb(168 85 247 / var(--tw-bg-opacity, 1))}.bg-secondary{--tw-bg-opacity:1;background-color:rgb(78 205 196 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/20{background-color:rgb(255 255 255 / 0.2)}.bg-white\/80{background-color:rgb(255 255 255 / 0.8)}.bg-white\/90{background-color:rgb(255 255 255 / 0.9)}.bg-gray-200{--tw-bg-opacity:1;background-color:rgb(229 231 235 / var(--tw-bg-opacity, 1))}.bg-gray-300{--tw-bg-opacity:1;background-color:rgb(209 213 219 / var(--tw-bg-opacity, 1))}.bg-green-100{--tw-bg-opacity:1;background-color:rgb(220 252 231 / var(--tw-bg-opacity, 1))}.bg-primary\/10{background-color:rgb(255 107 107 / 0.1)}.bg-purple-100{--tw-bg-opacity:1;background-color:rgb(243 232 255 / var(--tw-bg-opacity, 1))}.bg-red-100{--tw-bg-opacity:1;background-color:rgb(254 226 226 / var(--tw-bg-opacity, 1))}.bg-white\/30{background-color:rgb(255 255 255 / 0.3)}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.from-primary{--tw-gradient-from:#FF6B6B var(--tw-gradient-from-position);--tw-gradient-to:rgb(255 107 107 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-purple-500{--tw-gradient-from:#a855f7 var(--tw-gradient-from-position);--tw-gradient-to:rgb(168 85 247 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-blue-400{--tw-gradient-from:#60a5fa var(--tw-gradient-from-position);--tw-gradient-to:rgb(96 165 250 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-orange-400{--tw-gradient-from:#fb923c var(--tw-gradient-from-position);--tw-gradient-to:rgb(251 146 60 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-pink-400{--tw-gradient-from:#f472b6 var(--tw-gradient-from-position);--tw-gradient-to:rgb(244 114 182 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-yellow-400{--tw-gradient-from:#facc15 var(--tw-gradient-from-position);--tw-gradient-to:rgb(250 204 21 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-primary{--tw-gradient-to:#FF6B6B var(--tw-gradient-to-position)}.to-red-400{--tw-gradient-to:#f87171 var(--tw-gradient-to-position)}.to-indigo-500{--tw-gradient-to:#6366f1 var(--tw-gradient-to-position)}.to-orange-500{--tw-gradient-to:#f97316 var(--tw-gradient-to-position)}.to-red-500{--tw-gradient-to:#ef4444 var(--tw-gradient-to-position)}.to-rose-500{--tw-gradient-to:#f43f5e var(--tw-gradient-to-position)}.p-2{padding:0.5rem}.p-3{padding:0.75rem}.p-4{padding:1rem}.p-6{padding:1.5rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-12{padding-top:3rem;padding-bottom:3rem}.py-16{padding-top:4rem;padding-bottom:4rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.pl-10{padding-left:2.5rem}.pl-8{padding-left:2rem}.pr-4{padding-right:1rem}.pt-4{padding-top:1rem}.pt-1{padding-top:0.25rem}.text-center{text-align:center}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-2xl{font-size:1.5rem;line-height:2rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.text-gray-800{--tw-text-opacity:1;color:rgb(31 41 55 / var(--tw-text-opacity, 1))}.text-blue-500{--tw-text-opacity:1;color:rgb(59 130 246 / var(--tw-text-opacity, 1))}.text-gray-400{--tw-text-opacity:1;color:rgb(156 163 175 / var(--tw-text-opacity, 1))}.text-gray-500{--tw-text-opacity:1;color:rgb(107 114 128 / var(--tw-text-opacity, 1))}.text-gray-600{--tw-text-opacity:1;color:rgb(75 85 99 / var(--tw-text-opacity, 1))}.text-gray-700{--tw-text-opacity:1;color:rgb(55 65 81 / var(--tw-text-opacity, 1))}.text-gray-900{--tw-text-opacity:1;color:rgb(17 24 39 / var(--tw-text-opacity, 1))}.text-green-500{--tw-text-opacity:1;color:rgb(34 197 94 / var(--tw-text-opacity, 1))}.text-orange-600{--tw-text-opacity:1;color:rgb(234 88 12 / var(--tw-text-opacity, 1))}.text-pink-500{--tw-text-opacity:1;color:rgb(236 72 153 / var(--tw-text-opacity, 1))}.text-primary{--tw-text-opacity:1;color:rgb(255 107 107 / var(--tw-text-opacity, 1))}.text-purple-500{--tw-text-opacity:1;color:rgb(168 85 247 / var(--tw-text-opacity, 1))}.text-secondary{--tw-text-opacity:1;color:rgb(78 205 196 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-white\/80{color:rgb(255 255 255 / 0.8)}.text-blue-600{--tw-text-opacity:1;color:rgb(37 99 235 / var(--tw-text-opacity, 1))}.text-gray-300{--tw-text-opacity:1;color:rgb(209 213 219 / var(--tw-text-opacity, 1))}.text-green-600{--tw-text-opacity:1;color:rgb(22 163 74 / var(--tw-text-opacity, 1))}.text-purple-600{--tw-text-opacity:1;color:rgb(147 51 234 / var(--tw-text-opacity, 1))}.text-red-600{--tw-text-opacity:1;color:rgb(220 38 38 / var(--tw-text-opacity, 1))}.text-yellow-400{--tw-text-opacity:1;color:rgb(250 204 21 / var(--tw-text-opacity, 1))}.opacity-40{opacity:0.4}.opacity-70{opacity:0.7}.opacity-80{opacity:0.8}.opacity-90{opacity:0.9}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur{--tw-backdrop-blur:blur(8px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.hover\:border-primary:hover{--tw-border-opacity:1;border-color:rgb(255 107 107 / var(--tw-border-opacity, 1))}.hover\:bg-gray-200:hover{--tw-bg-opacity:1;background-color:rgb(229 231 235 / var(--tw-bg-opacity, 1))}.hover\:bg-gray-50:hover{--tw-bg-opacity:1;background-color:rgb(249 250 251 / var(--tw-bg-opacity, 1))}.hover\:bg-red-500:hover{--tw-bg-opacity:1;background-color:rgb(239 68 68 / var(--tw-bg-opacity, 1))}.hover\:bg-white\/30:hover{background-color:rgb(255 255 255 / 0.3)}.hover\:bg-gray-100:hover{--tw-bg-opacity:1;background-color:rgb(243 244 246 / var(--tw-bg-opacity, 1))}.hover\:bg-primary\/10:hover{background-color:rgb(255 107 107 / 0.1)}.hover\:bg-primary\/20:hover{background-color:rgb(255 107 107 / 0.2)}.hover\:text-red-500:hover{--tw-text-opacity:1;color:rgb(239 68 68 / var(--tw-text-opacity, 1))}.hover\:text-primary:hover{--tw-text-opacity:1;color:rgb(255 107 107 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:shadow-lg:hover{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-1:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-primary:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(255 107 107 / var(--tw-ring-opacity, 1))}
+</style>
+</head>
+<body class="text-gray-800">
+
+  <!-- 顶部导航 -->
+  <header class="bg-white shadow-sm sticky top-0 z-50">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-white text-xl">
+          <i class="fas fa-plane"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-gray-900">旅行攻略工作台</h1>
+          <p class="text-xs text-gray-500">整合小红书 · 抖音 · 智能规划 · 全球目的地</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <!-- 城市选择器 -->
+        <div class="relative">
+          <button class="flex items-center gap-2 px-4 py-2 bg-gray-100 rounded-full text-sm font-medium hover:bg-gray-200 transition" onclick="toggleCityDropdown()">
+            <span id="currentCityFlag" class="text-lg">🇨🇳</span>
+            <span id="currentCityName">厦门</span>
+            <i class="fas fa-chevron-down text-xs text-gray-400"></i>
+          </button>
+          <!-- 城市下拉面板 -->
+          <div id="cityDropdown" class="city-dropdown hidden-dropdown absolute right-0 top-full mt-2 w-[520px] bg-white rounded-2xl shadow-2xl border border-gray-100 p-4 z-50">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-sm">选择目的地</h3>
+              <span class="text-xs text-gray-400">支持全球9个城市</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2" id="cityGrid">
+              <!-- 动态生成 -->
+            </div>
+          </div>
+        </div>
+        <!-- 搜索按钮 -->
+        <button class="flex items-center gap-1.5 px-4 py-2 bg-gray-100 rounded-full text-sm font-medium hover:bg-gray-200 transition" onclick="openSearch()">
+          <i class="fas fa-search text-xs"></i>搜索攻略
+        </button>
+        <!-- AI生成按钮 -->
+        <button class="flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-full text-sm font-medium hover:bg-red-500 transition shadow-sm" onclick="openAIGenerator()">
+          <i class="fas fa-magic text-xs"></i>AI生成攻略
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主体内容 -->
+  <main class="max-w-[1600px] mx-auto px-4 py-4 grid grid-cols-12 gap-4" style="height: calc(100vh - 72px);">
+
+    <!-- 左侧：行程概览 -->
+    <aside class="col-span-3 bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col">
+      <div class="p-4 border-b">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-bold text-lg" id="sidebarTitle">厦门 3天2晚</h2>
+          <span class="text-xs bg-orange-100 text-orange-600 px-2 py-1 rounded-full">热门目的地</span>
+        </div>
+        <p class="text-xs text-gray-500" id="sidebarDesc">7月最佳旅行季 · 平均气温28°C</p>
+      </div>
+      
+      <div class="p-3 space-y-2 overflow-y-auto scrollbar-hide flex-1" id="dayTabsContainer">
+        <!-- 动态生成 -->
+      </div>
+
+      <!-- 行程统计 -->
+      <div class="p-4 bg-gray-50 border-t">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div>
+            <div class="text-lg font-bold text-primary">8</div>
+            <div class="text-xs text-gray-500">景点</div>
+          </div>
+          <div>
+            <div class="text-lg font-bold text-secondary">12</div>
+            <div class="text-xs text-gray-500">打卡点</div>
+          </div>
+          <div>
+            <div class="text-lg font-bold text-purple-500">6</div>
+            <div class="text-xs text-gray-500">美食</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 中间：地图 + 每日详情 -->
+    <section class="col-span-6 flex flex-col gap-4">
+      <!-- 地图区域 -->
+      <div class="bg-white rounded-2xl shadow-sm p-4 flex-1 relative overflow-hidden">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-gray-900"><i class="fas fa-map-marked-alt text-primary mr-2"></i>行程地图</h3>
+          <div class="flex gap-2">
+            <span class="text-xs flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-primary"></span>景点</span>
+            <span class="text-xs flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-secondary"></span>美食</span>
+            <span class="text-xs flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-purple-500"></span>住宿</span>
+          </div>
+        </div>
+        <div class="relative w-full h-[calc(100%-40px)] bg-blue-50 rounded-xl overflow-hidden" id="mapContainer">
+          <div id="mapWrapper" class="absolute inset-0 overflow-hidden">
+            <div id="mapWorld" style="width:800px;height:500px;">
+              <!-- SVG 地图 -->
+              <svg viewBox="0 0 800 500" class="w-full h-full block" id="mainMap">
+                <!-- 地图背景层（动态渲染） -->
+                <g id="mapBackground"></g>
+                <!-- 街道实景层（放大后显示，动态渲染） -->
+                <g id="streetLayer" class="street-layer"></g>
+
+                <!-- 路线 -->
+                <path id="routeLine" d="" fill="none" stroke="#FF6B6B" stroke-width="3" stroke-linecap="round" class="route-path" opacity="0.8"/>
+                <!-- 标记点容器（所有目的地标签） -->
+                <g id="mapMarkers"></g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 地图控制 -->
+          <div class="absolute bottom-3 right-3 flex flex-col gap-2 z-10">
+            <button class="w-9 h-9 bg-white rounded-lg shadow flex items-center justify-center hover:bg-gray-50 transition" onclick="zoomMap(1.4)" title="放大"><i class="fas fa-plus text-sm"></i></button>
+            <button class="w-9 h-9 bg-white rounded-lg shadow flex items-center justify-center hover:bg-gray-50 transition" onclick="zoomMap(0.7)" title="缩小"><i class="fas fa-minus text-sm"></i></button>
+            <button class="w-9 h-9 bg-white rounded-lg shadow flex items-center justify-center hover:bg-gray-50 transition" onclick="resetMap()" title="重置"><i class="fas fa-compress text-sm"></i></button>
+          </div>
+
+          <!-- 缩放层级指示器 -->
+          <div class="absolute top-3 left-3 flex flex-col gap-1 bg-white/90 backdrop-blur rounded-xl p-2 shadow-sm z-10">
+            <div class="text-[10px] text-gray-400 text-center mb-1 font-medium">缩放层级</div>
+            <div class="zoom-level-pill active text-[11px] px-2 py-1 rounded-full bg-gray-100 text-center cursor-pointer" onclick="setZoomLevel(0)">概览</div>
+            <div class="zoom-level-pill text-[11px] px-2 py-1 rounded-full bg-gray-100 text-center cursor-pointer" onclick="setZoomLevel(1)">区域</div>
+            <div class="zoom-level-pill text-[11px] px-2 py-1 rounded-full bg-gray-100 text-center cursor-pointer" onclick="setZoomLevel(2)">街道</div>
+          </div>
+
+          <!-- 提示 -->
+          <div class="absolute bottom-3 left-3 text-[11px] text-gray-500 bg-white/80 px-3 py-1.5 rounded-full z-10">
+            <i class="fas fa-hand-pointer mr-1"></i>滚轮缩放 · 拖拽移动 · 点击标签看美景
+          </div>
+        </div>
+
+        <!-- 美景弹窗 -->
+        <div id="spotModal" class="hidden-modal absolute inset-0 z-50 flex items-center justify-center bg-black/40 rounded-2xl">
+          <div class="modal-scale-in bg-white rounded-2xl shadow-2xl w-[420px] max-w-[90%] overflow-hidden" id="modalContent">
+            <!-- 动态生成 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 每日详细时间轴 -->
+      <div class="bg-white rounded-2xl shadow-sm p-4" style="max-height: 320px; overflow-y: auto;" id="timelineContainer">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-bold text-gray-900"><i class="fas fa-clock text-secondary mr-2"></i>今日行程时间轴</h3>
+          <button class="text-xs text-primary hover:text-red-500 transition flex items-center gap-1 font-medium" onclick="openDayEditor(currentDay)">
+            <i class="fas fa-pen-to-square"></i>编辑行程
+          </button>
+        </div>
+        <div class="relative pl-8" id="timelineContent">
+          <!-- 动态生成 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧：推荐内容 -->
+    <aside class="col-span-3 flex flex-col gap-4">
+      <!-- 住宿推荐 -->
+      <div class="bg-white rounded-2xl shadow-sm p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-gray-900"><i class="fas fa-bed text-purple-500 mr-2"></i>住宿推荐</h3>
+          <span class="text-xs text-gray-400">来自小红书</span>
+        </div>
+        <div class="space-y-3" id="hotelList">
+          <!-- 动态生成 -->
+        </div>
+      </div>
+
+      <!-- 美食推荐 -->
+      <div class="bg-white rounded-2xl shadow-sm p-4 flex-1 overflow-hidden flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-gray-900"><i class="fas fa-utensils text-green-500 mr-2"></i>必吃美食</h3>
+          <span class="text-xs text-gray-400">来自抖音</span>
+        </div>
+        <div class="space-y-3 overflow-y-auto scrollbar-hide flex-1" id="foodList">
+          <!-- 动态生成 -->
+        </div>
+      </div>
+
+      <!-- 打卡地推荐 -->
+      <div class="bg-white rounded-2xl shadow-sm p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-gray-900"><i class="fas fa-camera text-pink-500 mr-2"></i>出片打卡</h3>
+          <span class="text-xs text-gray-400">热门</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2" id="checkinList">
+          <!-- 动态生成 -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 交通信息浮动面板 -->
+  <div class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-white rounded-2xl shadow-lg px-6 py-3 flex items-center gap-6 z-40" id="transportBar">
+    <!-- 动态生成 -->
+  </div>
+
+  <!-- ====== 行程编辑器弹窗 ====== -->
+  <div id="dayEditorOverlay" class="hidden-editor fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+    <div class="editor-card-in bg-white rounded-3xl shadow-2xl w-[760px] max-w-[95vw] max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- 编辑器头部 -->
+      <div class="flex items-center justify-between px-6 py-4 border-b bg-gradient-to-r from-primary to-red-400 text-white">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
+            <i class="fas fa-route text-lg"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-lg" id="editorTitle">编辑行程</h3>
+            <p class="text-xs text-white/80">拖拽排序 · 点击编辑 · 自由设计你的专属路线</p>
+          </div>
+        </div>
+        <button class="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition" onclick="closeDayEditor()">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+
+      <!-- 编辑器内容区 -->
+      <div class="flex-1 overflow-y-auto p-6 space-y-3" id="editorBody">
+        <!-- 动态生成 -->
+      </div>
+
+      <!-- 编辑器底部 -->
+      <div class="flex items-center justify-between px-6 py-4 border-t bg-gray-50">
+        <div class="flex items-center gap-2 text-xs text-gray-500">
+          <i class="fas fa-info-circle"></i>
+          <span id="editorStats">共 0 个目的地</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button class="px-4 py-2 text-sm text-gray-600 rounded-full hover:bg-gray-200 transition" onclick="closeDayEditor()">取消</button>
+          <button class="px-6 py-2 text-sm bg-primary text-white rounded-full font-medium hover:bg-red-500 transition shadow-sm" onclick="saveDayEditor()">
+            <i class="fas fa-check mr-1"></i>保存行程
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 搜索弹窗（模拟小红书/抖音实时搜索） ====== -->
+  <div id="searchOverlay" class="hidden-search fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-[680px] max-w-[95vw] max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center"><i class="fas fa-search text-blue-500"></i></div>
+          <div>
+            <h3 class="font-bold text-lg">搜索旅游攻略</h3>
+            <p class="text-xs text-gray-500">聚合小红书 + 抖音热门内容</p>
+          </div>
+        </div>
+        <button class="w-9 h-9 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition" onclick="closeSearch()"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="px-6 pt-4">
+        <div class="relative">
+          <input type="text" id="searchInput" class="w-full pl-10 pr-4 py-3 bg-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary" placeholder="输入目的地、景点或美食关键词..." onkeydown="if(event.key==='Enter')executeSearch()">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        </div>
+        <div class="flex items-center gap-2 mt-3">
+          <button class="search-tab active text-xs px-3 py-1.5 rounded-full bg-gray-100" onclick="setSearchTab('all', this)">全部</button>
+          <button class="search-tab text-xs px-3 py-1.5 rounded-full bg-gray-100" onclick="setSearchTab('xhs', this)">小红书</button>
+          <button class="search-tab text-xs px-3 py-1.5 rounded-full bg-gray-100" onclick="setSearchTab('dy', this)">抖音</button>
+          <div class="flex-1"></div>
+          <span class="text-xs text-gray-400">输入关键词后按回车</span>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto p-6" id="searchResults">
+        <div class="text-center py-12 text-gray-400">
+          <i class="fas fa-compass text-4xl mb-3 opacity-40"></i>
+          <p class="text-sm">输入关键词，聚合小红书和抖音的热门攻略</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== AI智能生成攻略弹窗 ====== -->
+  <div id="aiOverlay" class="hidden-ai fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-[680px] max-w-[95vw] max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b bg-gradient-to-r from-purple-500 to-primary text-white">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center"><i class="fas fa-robot text-lg"></i></div>
+          <div>
+            <h3 class="font-bold text-lg">AI智能生成攻略</h3>
+            <p class="text-xs text-white/80">选择偏好，AI为你定制专属行程</p>
+          </div>
+        </div>
+        <button class="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition" onclick="closeAIGenerator()"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-6" id="aiBody">
+        <!-- 步骤1：偏好设置 -->
+        <div id="aiStep1">
+          <div class="mb-5">
+            <label class="text-sm font-bold text-gray-700 mb-2 block">选择目的地</label>
+            <div class="flex flex-wrap gap-2" id="aiCityGrid"></div>
+          </div>
+          <div class="mb-5">
+            <label class="text-sm font-bold text-gray-700 mb-2 block">行程天数</label>
+            <div class="flex gap-2">
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('days', 2, this)">2天1晚</button>
+              <button class="ai-preference-chip selected text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('days', 3, this)">3天2晚</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('days', 5, this)">5天4晚</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('days', 7, this)">7天6晚</button>
+            </div>
+          </div>
+          <div class="mb-5">
+            <label class="text-sm font-bold text-gray-700 mb-2 block">旅行风格（可多选）</label>
+            <div class="flex flex-wrap gap-2">
+              <button class="ai-preference-chip selected text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '经典打卡', this)">经典打卡</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '深度文化', this)">深度文化</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '美食之旅', this)">美食之旅</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '亲子休闲', this)">亲子休闲</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '文艺出片', this)">文艺出片</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="toggleAIPreference('style', '户外冒险', this)">户外冒险</button>
+            </div>
+          </div>
+          <div class="mb-5">
+            <label class="text-sm font-bold text-gray-700 mb-2 block">预算水平</label>
+            <div class="flex gap-2">
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('budget', '经济', this)">经济实惠</button>
+              <button class="ai-preference-chip selected text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('budget', '舒适', this)">舒适品质</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('budget', '奢华', this)">奢华享受</button>
+            </div>
+          </div>
+          <div class="mb-5">
+            <label class="text-sm font-bold text-gray-700 mb-2 block">出行人群</label>
+            <div class="flex flex-wrap gap-2">
+              <button class="ai-preference-chip selected text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('group', '情侣', this)">情侣</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('group', '朋友', this)">朋友</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('group', '家庭', this)">家庭</button>
+              <button class="ai-preference-chip text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('group', '独行', this)">独行</button>
+            </div>
+          </div>
+          <button class="w-full py-3 bg-gradient-to-r from-purple-500 to-primary text-white rounded-xl font-bold hover:shadow-lg transition flex items-center justify-center gap-2" onclick="generateAIPlan()">
+            <i class="fas fa-magic"></i>生成专属攻略
+          </button>
+        </div>
+        <!-- 步骤2：生成中 -->
+        <div id="aiStep2" class="hidden">
+          <div class="text-center py-16">
+            <div class="inline-block mb-6">
+              <div class="w-16 h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin mx-auto"></div>
+            </div>
+            <h4 class="font-bold text-lg mb-2">AI正在生成你的专属攻略...</h4>
+            <p class="text-sm text-gray-500 mb-6" id="aiLoadingText">分析目的地数据中</p>
+            <div class="w-full max-w-sm bg-gray-100 rounded-full h-2 overflow-hidden mx-auto">
+              <div class="ai-generate-bar h-full bg-gradient-to-r from-purple-500 to-primary rounded-full"></div>
+            </div>
+          </div>
+        </div>
+        <!-- 步骤3：生成结果 -->
+        <div id="aiStep3" class="hidden">
+          <div id="aiResultContent"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ==================== 各城市地图配置（基于真实地理板块） ====================
+const cityMapConfig = {
+  // 厦门：岛+半岛地形，西面海港，东面海峡
+  xiamen: {
+    seaColor: '#E3F2FD',
+    landColor: '#C8E6C9',
+    landStroke: '#81C784',
+    // 厦门岛主体（东南）+ 大陆半岛（西北）
+    landPath: 'M 380 200 L 620 180 Q 680 200 690 280 Q 700 360 630 400 L 420 410 Q 360 400 350 340 L 340 280 Q 350 230 380 200 Z',
+    // 额外陆块：大陆海岸线（集美/同安方向）
+    extraLand: [
+      { d: 'M 40 120 L 320 100 Q 340 140 330 200 L 300 280 Q 280 320 250 340 L 80 350 Q 50 320 40 250 Z', fill: '#C8E6C9', stroke: '#81C784', sw: 2 }
+    ],
+    islands: [
+      // 鼓浪屿：厦门岛西南方小岛
+      { type: 'ellipse', cx: 310, cy: 350, rx: 28, ry: 20, fill: '#A5D6A7', stroke: '#66BB6A', label: '鼓浪屿', labelY: 355, labelColor: '#2E7D32' },
+      // 海沧半岛方向
+      { type: 'path', d: 'M 40 200 Q 120 210 200 230 Q 250 250 300 280', fill: 'none', stroke: '#90CAF9', sw: 3, label: '鹭江', labelY: 0, labelColor: '#1976D2' }
+    ],
+    // 绿地/山丘
+    parks: [
+      { cx: 500, cy: 280, r: 35, fill: '#81C784', op: 0.4, label: '万石山' },
+      { cx: 580, cy: 320, r: 20, fill: '#81C784', op: 0.4, label: '' }
+    ],
+    streets: [
+      { d: 'M 370 300 L 690 280', w: 8, op: 0.8 },
+      { d: 'M 370 300 L 690 280', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 460 200 L 460 410', w: 6, op: 0.8 },
+      { d: 'M 570 190 L 570 400', w: 6, op: 0.8 },
+      { d: 'M 380 240 L 660 240', w: 5, op: 0.7 },
+      { d: 'M 370 360 L 680 350', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 520, y: 295, text: '思明南路', rotate: 0 },
+      { x: 455, y: 310, text: '演武路', rotate: -90 },
+      { x: 565, y: 250, text: '大学路', rotate: -90 }
+    ]
+  },
+
+  // 东京：东京湾凹形海岸，多摩丘陵，隅田川纵贯
+  tokyo: {
+    seaColor: '#E3F2FD',
+    landColor: '#E8F5E9',
+    landStroke: '#81C784',
+    // 关东平原：北宽南窄，东南为东京湾凹入
+    landPath: 'M 80 60 L 680 60 Q 720 80 720 140 L 700 220 Q 680 280 620 300 L 500 310 Q 440 300 400 270 L 360 230 Q 320 210 280 220 L 200 240 Q 120 260 80 220 Q 50 180 60 120 Z',
+    extraLand: [
+      // 房总半岛（东南突出）
+      { d: 'M 620 300 Q 660 340 670 400 Q 660 460 620 470 Q 580 460 570 400 Q 560 340 590 310 Z', fill: '#E8F5E9', stroke: '#81C784', sw: 2 },
+      // 三浦半岛（西南）
+      { d: 'M 200 240 Q 180 300 170 360 Q 160 410 140 420 Q 120 410 110 360 Q 100 300 120 260 Z', fill: '#E8F5E9', stroke: '#81C784', sw: 2 }
+    ],
+    islands: [
+      // 隅田川：从北到南汇入东京湾
+      { type: 'path', d: 'M 400 60 Q 420 150 430 220 Q 440 280 460 310', fill: 'none', stroke: '#64B5F6', sw: 4, label: '隅田川', labelY: 0, labelColor: '#1565C0' },
+      // 御台场人工岛
+      { type: 'ellipse', cx: 580, cy: 340, rx: 25, ry: 18, fill: '#C8E6C9', stroke: '#81C784', sw: 1, label: 'お台場', labelY: 345, labelColor: '#2E7D32' }
+    ],
+    parks: [
+      { cx: 220, cy: 140, r: 30, fill: '#81C784', op: 0.35, label: '皇居' },
+      { cx: 560, cy: 160, r: 25, fill: '#81C784', op: 0.35, label: '上野公園' }
+    ],
+    streets: [
+      { d: 'M 80 180 L 720 160', w: 8, op: 0.8 },
+      { d: 'M 80 180 L 720 160', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 250 60 L 250 300', w: 6, op: 0.8 },
+      { d: 'M 520 60 L 520 300', w: 6, op: 0.8 },
+      { d: 'M 80 240 L 600 250', w: 5, op: 0.7 },
+      { d: 'M 350 60 L 350 280', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 155, text: '靖国通り', rotate: 0 },
+      { x: 245, y: 200, text: '明治通り', rotate: -90 },
+      { x: 515, y: 200, text: '昭和通り', rotate: -90 }
+    ]
+  },
+
+  // 大阪：淀川三角洲，南为大阪湾，矩形城区
+  osaka: {
+    seaColor: '#E3F2FD',
+    landColor: '#F1F8E9',
+    landStroke: '#9CCC65',
+    // 大阪平原：西临大阪湾，北有淀川，东连奈良山地
+    landPath: 'M 60 100 L 620 80 Q 680 90 700 130 L 720 280 Q 710 360 660 390 L 480 400 Q 400 390 350 360 L 280 320 Q 200 310 120 300 Q 60 280 50 220 Z',
+    extraLand: [
+      // 南部堺市方向
+      { d: 'M 350 360 Q 400 420 380 470 Q 340 480 300 460 Q 270 420 280 370 Z', fill: '#F1F8E9', stroke: '#9CCC65', sw: 2 }
+    ],
+    islands: [
+      // 淀川：从东北到西南汇入大阪湾
+      { type: 'path', d: 'M 620 80 Q 580 150 540 200 Q 500 260 460 300 Q 420 340 380 390', fill: 'none', stroke: '#64B5F6', sw: 5, label: '淀川', labelY: 0, labelColor: '#1565C0' },
+      // 道顿堀川
+      { type: 'path', d: 'M 200 250 Q 300 260 400 270 Q 480 280 520 300', fill: 'none', stroke: '#64B5F6', sw: 3, label: '道頓堀', labelY: 0, labelColor: '#1565C0' }
+    ],
+    parks: [
+      { cx: 250, cy: 180, r: 25, fill: '#9CCC65', op: 0.35, label: '大阪城公園' }
+    ],
+    streets: [
+      { d: 'M 60 200 L 700 180', w: 8, op: 0.8 },
+      { d: 'M 60 200 L 700 180', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 200 80 L 200 400', w: 6, op: 0.8 },
+      { d: 'M 380 80 L 380 400', w: 6, op: 0.8 },
+      { d: 'M 60 260 L 650 270', w: 5, op: 0.7 },
+      { d: 'M 550 80 L 550 390', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 175, text: '御堂筋', rotate: 0 },
+      { x: 195, y: 230, text: '堺筋', rotate: -90 },
+      { x: 375, y: 230, text: '谷町筋', rotate: -90 }
+    ]
+  },
+
+  // 曼谷：湄南河三角洲，平原低洼，河道纵横
+  bangkok: {
+    seaColor: '#E3F2FD',
+    landColor: '#FFF8E1',
+    landStroke: '#FFB74D',
+    // 湄南河三角洲平原：平坦广阔，南端为泰国湾
+    landPath: 'M 40 60 L 740 60 Q 760 80 760 180 L 740 320 Q 720 400 660 440 L 500 460 Q 380 450 280 420 L 120 400 Q 50 370 30 280 Q 20 150 40 60 Z',
+    extraLand: [
+      // 东部扩展（素坤逸方向）
+      { d: 'M 660 440 Q 720 430 750 380 Q 760 320 740 280 Q 700 260 660 280 Z', fill: '#FFF8E1', stroke: '#FFB74D', sw: 2 }
+    ],
+    islands: [
+      // 湄南河：从北到南纵贯曼谷
+      { type: 'path', d: 'M 380 60 Q 400 150 410 250 Q 420 340 440 420 Q 460 460 480 470', fill: 'none', stroke: '#4DD0E1', sw: 7, label: 'Chao Phraya', labelY: 0, labelColor: '#00838F' },
+      // 运河支流
+      { type: 'path', d: 'M 200 100 Q 300 200 380 280', fill: 'none', stroke: '#4DD0E1', sw: 3, label: '', labelY: 0, labelColor: '#00838F' },
+      { type: 'path', d: 'M 600 100 Q 500 200 430 290', fill: 'none', stroke: '#4DD0E1', sw: 3, label: '', labelY: 0, labelColor: '#00838F' }
+    ],
+    parks: [
+      { cx: 250, cy: 250, r: 28, fill: '#FFB74D', op: 0.3, label: '倫披尼公園' },
+      { cx: 550, cy: 200, r: 20, fill: '#FFB74D', op: 0.3, label: '' }
+    ],
+    streets: [
+      { d: 'M 40 250 L 760 230', w: 8, op: 0.8 },
+      { d: 'M 40 250 L 760 230', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 250 60 L 250 460', w: 6, op: 0.8 },
+      { d: 'M 560 60 L 560 460', w: 6, op: 0.8 },
+      { d: 'M 40 350 L 740 350', w: 5, op: 0.7 },
+      { d: 'M 120 130 L 680 130', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 225, text: 'Sukhumvit Rd', rotate: 0 },
+      { x: 245, y: 300, text: 'Si Phraya', rotate: -90 },
+      { x: 555, y: 300, text: 'Rama IV', rotate: -90 }
+    ]
+  },
+
+  // 首尔：汉江盆地，四周环山，河流横穿
+  seoul: {
+    seaColor: '#E3F2FD',
+    landColor: '#F3E5F5',
+    landStroke: '#BA68C8',
+    // 首尔盆地：北面南面都有山，中间汉江穿过
+    landPath: 'M 60 80 Q 150 60 300 70 Q 450 80 600 60 Q 700 70 740 120 L 740 200 Q 730 260 700 300 L 620 380 Q 500 420 380 430 L 200 420 Q 80 400 50 340 Q 30 250 40 150 Z',
+    extraLand: [
+      // 江南区域（汉江以南扩展）
+      { d: 'M 200 420 Q 350 440 500 430 Q 600 420 660 400 L 680 460 Q 600 480 450 480 Q 300 475 200 460 Z', fill: '#F3E5F5', stroke: '#BA68C8', sw: 2 }
+    ],
+    islands: [
+      // 汉江：从东到西穿过首尔
+      { type: 'path', d: 'M 40 320 Q 150 330 280 340 Q 400 350 520 345 Q 620 340 740 330', fill: 'none', stroke: '#64B5F6', sw: 7, label: '漢江', labelY: 0, labelColor: '#1565C0' }
+    ],
+    parks: [
+      { cx: 350, cy: 150, r: 30, fill: '#BA68C8', op: 0.25, label: '南山' },
+      { cx: 550, cy: 120, r: 25, fill: '#BA68C8', op: 0.25, label: '北漢山' },
+      { cx: 150, cy: 200, r: 20, fill: '#BA68C8', op: 0.25, label: '' }
+    ],
+    streets: [
+      { d: 'M 60 200 L 740 180', w: 8, op: 0.8 },
+      { d: 'M 60 200 L 740 180', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 300 70 L 300 430', w: 6, op: 0.8 },
+      { d: 'M 500 70 L 500 430', w: 6, op: 0.8 },
+      { d: 'M 60 260 L 740 250', w: 5, op: 0.7 },
+      { d: 'M 150 110 L 650 100', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 175, text: '世宗大路', rotate: 0 },
+      { x: 295, y: 230, text: '乙支路', rotate: -90 },
+      { x: 495, y: 230, text: '忠武路', rotate: -90 }
+    ]
+  },
+
+  // 巴黎：塞纳河蜿蜒，盆地地形，呈螺旋状
+  paris: {
+    seaColor: '#E8EAF6',
+    landColor: '#FFF3E0',
+    landStroke: '#FFCC80',
+    // 巴黎盆地：塞纳河弯曲切割，左岸右岸不对称
+    landPath: 'M 40 100 Q 200 70 400 80 Q 580 90 720 110 Q 760 160 750 250 Q 740 340 690 400 L 550 440 Q 380 460 200 440 Q 60 410 30 320 Q 10 200 40 100 Z',
+    extraLand: [
+      // 布洛涅森林（西面）
+      { d: 'M 30 200 Q 80 190 120 210 Q 140 250 120 290 Q 80 300 40 280 Q 20 240 30 200 Z', fill: '#C8E6C9', stroke: '#81C784', sw: 1 }
+    ],
+    islands: [
+      // 塞纳河：从东南到西北蜿蜒穿过巴黎
+      { type: 'path', d: 'M 730 120 Q 650 180 580 220 Q 500 260 420 250 Q 340 240 260 280 Q 180 320 80 360', fill: 'none', stroke: '#64B5F6', sw: 6, label: 'La Seine', labelY: 0, labelColor: '#1565C0' },
+      // 西岱岛（塞纳河中小岛）
+      { type: 'ellipse', cx: 380, cy: 250, rx: 30, ry: 14, fill: '#FFE0B2', stroke: '#FFB74D', sw: 1, label: 'Île de la Cité', labelY: 254, labelColor: '#E65100' },
+      // 圣路易岛
+      { type: 'ellipse', cx: 440, cy: 248, rx: 16, ry: 10, fill: '#FFE0B2', stroke: '#FFB74D', sw: 1, label: '', labelY: 0, labelColor: '#E65100' }
+    ],
+    parks: [
+      { cx: 600, cy: 180, r: 28, fill: '#81C784', op: 0.35, label: 'Tuileries' },
+      { cx: 200, cy: 350, r: 25, fill: '#81C784', op: 0.35, label: 'Luxembourg' }
+    ],
+    streets: [
+      { d: 'M 40 160 L 750 150', w: 8, op: 0.8 },
+      { d: 'M 40 160 L 750 150', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 180 80 L 180 440', w: 6, op: 0.8 },
+      { d: 'M 520 80 L 520 440', w: 6, op: 0.8 },
+      { d: 'M 40 340 L 740 330', w: 5, op: 0.7 },
+      { d: 'M 340 80 L 340 450', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 145, text: 'Champs-Élysées', rotate: 0 },
+      { x: 175, y: 250, text: 'Rue de Rivoli', rotate: -90 },
+      { x: 515, y: 250, text: 'Bd Saint-Michel', rotate: -90 }
+    ]
+  },
+
+  // 新加坡：菱形主岛+圣淘沙小岛，南面临海
+  singapore: {
+    seaColor: '#E0F7FA',
+    landColor: '#E8F5E9',
+    landStroke: '#66BB6A',
+    // 新加坡主岛：东西长、南北窄的菱形
+    landPath: 'M 120 180 Q 250 140 400 130 Q 550 140 680 170 Q 730 220 720 300 Q 700 380 620 410 L 450 420 Q 300 415 180 390 Q 80 360 60 280 Q 50 220 120 180 Z',
+    extraLand: [
+      // 樟宜机场区（东端突出）
+      { d: 'M 680 170 Q 740 180 760 220 Q 750 270 710 280 Q 690 260 685 220 Z', fill: '#E8F5E9', stroke: '#66BB6A', sw: 2 },
+      // 裕廊工业区（西端）
+      { d: 'M 60 280 Q 30 300 20 340 Q 40 380 80 380 Q 100 360 110 320 Z', fill: '#E8F5E9', stroke: '#66BB6A', sw: 2 }
+    ],
+    islands: [
+      // 圣淘沙岛（主岛南方小岛）
+      { type: 'ellipse', cx: 400, cy: 460, rx: 40, ry: 22, fill: '#A5D6A7', stroke: '#66BB6A', sw: 2, label: 'Sentosa', labelY: 465, labelColor: '#2E7D32' },
+      // 新加坡河
+      { type: 'path', d: 'M 400 420 Q 390 380 380 340 Q 370 300 370 270', fill: 'none', stroke: '#4DD0E1', sw: 4, label: 'SG River', labelY: 0, labelColor: '#00838F' }
+    ],
+    parks: [
+      { cx: 300, cy: 250, r: 30, fill: '#66BB6A', op: 0.35, label: 'Botanic Gardens' },
+      { cx: 550, cy: 300, r: 35, fill: '#66BB6A', op: 0.3, label: 'MacRitchie' }
+    ],
+    streets: [
+      { d: 'M 60 260 L 720 250', w: 8, op: 0.8 },
+      { d: 'M 60 260 L 720 250', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 250 140 L 250 420', w: 6, op: 0.8 },
+      { d: 'M 520 140 L 520 420', w: 6, op: 0.8 },
+      { d: 'M 60 340 L 720 340', w: 5, op: 0.7 },
+      { d: 'M 150 180 L 660 180', w: 5, op: 0.7 }
+    ],
+    streetNames: [
+      { x: 400, y: 245, text: 'Orchard Rd', rotate: 0 },
+      { x: 245, y: 310, text: 'Marina Blvd', rotate: -90 },
+      { x: 515, y: 310, text: 'Raffles Blvd', rotate: -90 }
+    ]
+  },
+
+  // 伊斯坦布尔：横跨欧亚两大陆块，博斯普鲁斯海峡分隔
+  istanbul: {
+    seaColor: '#B3E5FC',
+    landColor: '#FFF8E1',
+    landStroke: '#FFB74D',
+    // 欧洲侧（左）：历史半岛向南突出
+    landPath: 'M 40 80 Q 120 60 200 80 Q 260 100 280 160 L 300 220 Q 290 280 250 320 Q 200 350 140 340 Q 80 320 50 270 Q 20 180 40 80 Z',
+    // 亚洲侧（右）：于斯屈达尔-卡德柯伊方向
+    extraLand: [
+      { d: 'M 500 100 Q 580 80 660 110 Q 720 150 740 220 Q 730 300 690 360 Q 640 410 560 400 Q 500 380 480 320 L 470 240 Q 475 160 500 100 Z', fill: '#FFF8E1', stroke: '#FFB74D', sw: 2 }
+    ],
+    islands: [
+      // 博斯普鲁斯海峡（南北纵贯，分隔欧亚）
+      { type: 'path', d: 'M 290 60 Q 330 120 350 200 Q 370 280 380 360 Q 390 420 410 460', fill: 'none', stroke: '#4FC3F7', sw: 10, label: 'Bosphorus', labelY: 0, labelColor: '#0277BD' },
+      // 金角湾（欧洲侧弯曲海湾）
+      { type: 'path', d: 'M 280 160 Q 220 180 180 220 Q 150 250 130 280', fill: 'none', stroke: '#4FC3F7', sw: 5, label: 'Golden Horn', labelY: 0, labelColor: '#0277BD' },
+      // 少女塔（海峡中小岛）
+      { type: 'ellipse', cx: 430, cy: 280, rx: 7, ry: 7, fill: '#FFF9C4', stroke: '#F9A825', sw: 1, label: '', labelY: 0, labelColor: '#F57F17' }
+    ],
+    parks: [
+      { cx: 200, cy: 250, r: 25, fill: '#FFB74D', op: 0.25, label: 'Gülhane' },
+      { cx: 580, cy: 250, r: 20, fill: '#FFB74D', op: 0.25, label: '' }
+    ],
+    streets: [
+      { d: 'M 50 180 L 290 170', w: 8, op: 0.8 },
+      { d: 'M 50 180 L 290 170', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 120 80 L 120 340', w: 6, op: 0.8 },
+      { d: 'M 200 80 L 200 340', w: 6, op: 0.8 },
+      { d: 'M 500 150 L 730 170', w: 8, op: 0.8 },
+      { d: 'M 500 150 L 730 170', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' },
+      { d: 'M 560 100 L 560 400', w: 6, op: 0.8 },
+      { d: 'M 640 110 L 640 390', w: 6, op: 0.8 }
+    ],
+    streetNames: [
+      { x: 170, y: 165, text: 'İstiklal Cd.', rotate: 0 },
+      { x: 115, y: 230, text: 'Divanyolu', rotate: -90 },
+      { x: 610, y: 165, text: 'Bağdat Cd.', rotate: 0 },
+      { x: 555, y: 260, text: 'Kadıköy', rotate: -90 }
+    ]
+  },
+
+  // 巴塞罗那：地中海海岸线，东临海，西靠山，方格网城区
+  barcelona: {
+    seaColor: '#B2EBF2',
+    landColor: '#E8F5E9',
+    landStroke: '#81C784',
+    // 巴塞罗那：东面地中海（右），西面蒙锥克山（左下），海岸线斜向
+    landPath: 'M 40 60 Q 200 50 350 70 Q 480 90 550 120 L 580 200 Q 590 300 570 380 L 540 440 Q 500 470 440 460 L 300 440 Q 180 420 80 380 Q 30 320 30 240 Q 20 140 40 60 Z',
+    extraLand: [
+      // 蒙锥克山丘（西南方高地）
+      { d: 'M 80 380 Q 60 340 90 300 Q 130 290 160 320 Q 170 360 150 390 Q 110 410 80 380 Z', fill: '#C8E6C9', stroke: '#81C784', sw: 2 }
+    ],
+    islands: [
+      // 地中海海岸线标注
+      { type: 'path', d: 'M 580 200 Q 600 250 610 320 Q 615 380 600 440', fill: 'none', stroke: '#4DD0E1', sw: 0, label: 'Mediterráneo', labelY: 0, labelColor: '#00838F' },
+      // 兰布拉大道（从北到南直达海边）
+      { type: 'path', d: 'M 350 70 L 440 460', fill: 'none', stroke: '#A5D6A7', sw: 4, label: 'La Rambla', labelY: 0, labelColor: '#2E7D32' }
+    ],
+    parks: [
+      { cx: 130, cy: 340, r: 28, fill: '#81C784', op: 0.35, label: 'Montjuïc' },
+      { cx: 420, cy: 140, r: 22, fill: '#81C784', op: 0.3, label: '' }
+    ],
+    streets: [
+      // 扩展区方格网（Eixample - 巴塞罗那特色方格街區）
+      { d: 'M 60 120 L 560 120', w: 6, op: 0.7 },
+      { d: 'M 60 160 L 560 160', w: 6, op: 0.7 },
+      { d: 'M 60 200 L 560 200', w: 6, op: 0.7 },
+      { d: 'M 60 240 L 560 240', w: 6, op: 0.7 },
+      { d: 'M 60 280 L 560 280', w: 6, op: 0.7 },
+      { d: 'M 100 80 L 100 440', w: 6, op: 0.7 },
+      { d: 'M 180 80 L 180 440', w: 6, op: 0.7 },
+      { d: 'M 260 80 L 260 440', w: 6, op: 0.7 },
+      { d: 'M 340 80 L 340 440', w: 6, op: 0.7 },
+      { d: 'M 420 80 L 420 440', w: 6, op: 0.7 },
+      { d: 'M 500 80 L 500 440', w: 6, op: 0.7 },
+      // 主干道
+      { d: 'M 60 200 L 560 200', w: 8, op: 0.9 },
+      { d: 'M 60 200 L 560 200', w: 6, op: 0.6, dash: '4 4', color: '#FFD54F' }
+    ],
+    streetNames: [
+      { x: 300, y: 115, text: 'Avinguda Diagonal', rotate: 0 },
+      { x: 175, y: 250, text: 'La Rambla', rotate: -90 },
+      { x: 415, y: 250, text: 'Pg. de Gràcia', rotate: -90 }
+    ]
+  }
+};
+
+const cityDatabase = {
+  // ==================== 1. 厦门 ====================
+  xiamen: {
+    name: '厦门',
+    nameEn: 'Xiamen',
+    country: '中国',
+    flag: '🇨🇳',
+    currency: '人民币 (CNY)',
+    exchangeRate: '1 CNY ≈ 1 RMB',
+    bestSeason: '春秋两季（3-5月、10-12月）',
+    avgTemp: '约21°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      gulangyu: { name: '鼓浪屿', x: 200, y: 180, type: 'attraction', icon: '\uf1bb', img: '', scene: '万国建筑博览', desc: '百年历史的欧洲风格建筑群，红瓦白墙掩映在绿树中，世界文化遗产。漫步小巷间，每一步都是风景。' },
+      riguangyan: { name: '日光岩', x: 190, y: 165, type: 'checkin', icon: '\uf030', img: '', scene: '全岛制高点', desc: '鼓浪屿最高峰，登顶可360°俯瞰全岛红屋顶与碧海蓝天，日落时分尤为壮美，是最佳出片地。' },
+      shuzhuang: { name: '菽庄花园', x: 210, y: 190, type: 'attraction', icon: '\uf1bb', img: '', scene: '海上园林', desc: '依海而建的江南园林，"藏海"设计巧妙，内设钢琴博物馆，园内听涛赏花，别有韵味。' },
+      zhongshan: { name: '中山路', x: 320, y: 280, type: 'food', icon: '\uf2e7', img: '', scene: '骑楼夜市', desc: '百年骑楼老街，厦门最繁华的商业街，入夜后灯火通明，沙茶面、海蛎煎等小吃汇聚，烟火气十足。' },
+      nanputuo: { name: '南普陀寺', x: 380, y: 240, type: 'attraction', icon: '\uf0f2', img: '', scene: '千年古刹', desc: '始建于唐代的佛教名刹，背靠五老峰，面朝鹭岛，香火鼎盛。素饼与素斋闻名遐迩，登顶可俯瞰厦大。' },
+      xiada: { name: '厦门大学', x: 420, y: 260, type: 'attraction', icon: '\uf19d', img: '', scene: '最美大学', desc: '中国最美大学之一，嘉庚风格建筑群依山傍海，芙蓉隧道涂鸦墙、上弦场、情人谷皆是经典打卡点。' },
+      baicheng: { name: '白城沙滩', x: 460, y: 300, type: 'checkin', icon: '\uf030', img: '', scene: '橘子海日落', desc: '厦大旁的天然沙滩，黄昏时分天空染成橘红色，海面泛着金光，是观赏"橘子海日落"的绝佳地点。' },
+      zengcuoan: { name: '曾厝垵', x: 520, y: 340, type: 'food', icon: '\uf2e7', img: '', scene: '文艺渔村', desc: '昔日小渔村蜕变为文艺聚落，文创小店、特色民宿、地道小吃林立，夜晚的巷弄烟火气与人情味交织。' },
+      huandao: { name: '环岛路', x: 480, y: 360, type: 'attraction', icon: '\uf206', img: '', scene: '最美海岸线', desc: '43公里滨海公路，一侧碧海蓝天一侧绿意盎然，骑行其间海风拂面，被誉为"中国最美海岸线"之一。' },
+      jimei: { name: '集美学村', x: 600, y: 200, type: 'attraction', icon: '\uf19d', img: '', scene: '嘉庚建筑群', desc: '陈嘉庚先生倾资创办，"穿西装戴斗笠"的独特嘉庚建筑风格，龙舟池倒影如画，尽显百年学村人文底蕴。' }
+    },
+    itinerary: {
+      1: [
+        { time: '08:00', spot: '鼓浪屿', duration: '4小时', transport: '轮渡', from: '码头', dist: '500m', cost: '35元', detail: '乘坐轮渡登岛，建议提前购票', tags: ['必去','世界遗产'] },
+        { time: '09:30', spot: '日光岩', duration: '1小时', transport: '步行', from: '鼓浪屿', dist: '800m', cost: '免费', detail: '鼓浪屿最高点，俯瞰全岛', tags: ['出片','日出'] },
+        { time: '11:00', spot: '菽庄花园', duration: '1.5小时', transport: '步行', from: '日光岩', dist: '600m', cost: '30元', detail: '海上园林，钢琴博物馆', tags: ['文化','拍照'] },
+        { time: '14:00', spot: '中山路', duration: '3小时', transport: '轮渡+步行', from: '鼓浪屿', dist: '1km', cost: '35元', detail: '骑楼老街，小吃聚集地', tags: ['美食','夜景'] }
+      ],
+      2: [
+        { time: '08:30', spot: '南普陀寺', duration: '1.5小时', transport: '公交', from: '酒店', dist: '3km', cost: '1元', detail: '千年古刹，素饼必买', tags: ['祈福','素斋'] },
+        { time: '10:30', spot: '厦门大学', duration: '2小时', transport: '步行', from: '南普陀', dist: '200m', cost: '免费', detail: '最美大学，芙蓉隧道涂鸦', tags: ['文艺','拍照'] },
+        { time: '14:00', spot: '白城沙滩', duration: '2小时', transport: '步行', from: '厦大', dist: '800m', cost: '免费', detail: '日落最佳观赏点', tags: ['日落','出片'] },
+        { time: '17:00', spot: '曾厝垵', duration: '3小时', transport: '公交', from: '白城', dist: '2km', cost: '1元', detail: '文艺渔村，夜市小吃', tags: ['夜市','民宿'] }
+      ],
+      3: [
+        { time: '08:00', spot: '环岛路', duration: '3小时', transport: '单车', from: '酒店', dist: '10km', cost: '5元', detail: '沿海骑行，风景绝美', tags: ['骑行','海景'] },
+        { time: '13:00', spot: '集美学村', duration: '3小时', transport: '地铁', from: '环岛路', dist: '15km', cost: '5元', detail: '嘉庚建筑，龙舟池', tags: ['建筑','人文'] }
+      ]
+    },
+    hotels: [
+      { name: '鼓浪屿林氏府公馆', price: '¥680', rating: 4.8, tags: ['百年老宅','海景'], image: '🏛️', source: 'xhs' },
+      { name: '曾厝垵海景民宿', price: '¥320', rating: 4.6, tags: ['露台','近海'], image: '🏖️', source: 'dy' },
+      { name: '中山路设计师酒店', price: '¥450', rating: 4.7, tags: ['ins风','市中心'], image: '🏨', source: 'xhs' }
+    ],
+    foods: [
+      { name: '沙茶面', shop: '乌糖沙茶面', price: '¥25', tags: ['必吃','老字号'], emoji: '🍜', source: 'dy' },
+      { name: '海蛎煎', shop: '莲欢海蛎煎', price: '¥30', tags: ['网红','酥脆'], emoji: '🦪', source: 'xhs' },
+      { name: '土笋冻', shop: '天河西门土笋冻', price: '¥20', tags: ['特色','胶质'], emoji: '🍮', source: 'xhs' },
+      { name: '花生汤', shop: '黄则和', price: '¥12', tags: ['甜品','古早'], emoji: '🥜', source: 'dy' },
+      { name: '烧肉粽', shop: '1980烧肉粽', price: '¥18', tags: ['饱腹','传统'], emoji: '🍙', source: 'xhs' }
+    ],
+    checkins: [
+      { name: '日光岩顶', desc: '360°俯瞰鼓浪屿', color: 'from-orange-400 to-red-500' },
+      { name: '最美转角', desc: '宫崎骏同款', color: 'from-pink-400 to-rose-500' },
+      { name: '芙蓉隧道', desc: '涂鸦墙走廊', color: 'from-blue-400 to-indigo-500' },
+      { name: '白城日落', desc: '橘子海日落', color: 'from-yellow-400 to-orange-500' }
+    ]
+  },
+
+  // ==================== 2. 东京 ====================
+  tokyo: {
+    name: '东京',
+    nameEn: 'Tokyo',
+    country: '日本',
+    flag: '🇯🇵',
+    currency: '日元 (JPY)',
+    exchangeRate: '1 CNY ≈ 21 JPY',
+    bestSeason: '春季（3-5月）赏樱、秋季（10-11月）红叶',
+    avgTemp: '约16°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      sensoji: { name: '浅草寺', x: 200, y: 180, type: 'attraction', icon: '\uf3c5', img: '', scene: '雷门古刹', desc: '东京最古老的寺庙，雷门大灯笼是东京地标，仲见世通商店街热闹非凡，感受江户风情。' },
+      skytree: { name: '东京晴空塔', x: 280, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '东京天际线', desc: '634米日本第一高塔，展望台可360°俯瞰东京全景，夜景璀璨迷人。' },
+      shibuyasky: { name: 'SHIBUYA SKY', x: 450, y: 280, type: 'checkin', icon: '\uf030', img: '', scene: '涩谷顶层观景', desc: '涩谷最高层露天观景台，270°无遮挡俯瞰涩谷十字路口，日落与夜景绝佳。' },
+      disneysea: { name: '东京迪士尼海洋', x: 550, y: 350, type: 'attraction', icon: '\uf3c5', img: '', scene: '梦幻海洋乐园', desc: '全球唯一海洋主题迪士尼，七大主题港区，刺激与浪漫并存，亲子首选。' },
+      harrypotter: { name: '哈利波特影城', x: 380, y: 150, type: 'checkin', icon: '\uf030', img: '', scene: '魔法世界', desc: '华纳兄弟打造的哈利波特魔法世界，还原对角巷、霍格沃茨，沉浸式体验。' },
+      teamlab: { name: 'teamLab Planets', x: 420, y: 220, type: 'checkin', icon: '\uf030', img: '', scene: '沉浸式数字艺术', desc: '水与光交织的沉浸式数字艺术馆，赤脚行走于水中与花海，如梦似幻。' },
+      ghibli: { name: '三鷹吉卜力美术馆', x: 300, y: 120, type: 'attraction', icon: '\uf3c5', img: '', scene: '宫崎骏童话', desc: '宫崎骏亲自设计的童话美术馆，龙猫、千寻等经典场景，需提前预约。' },
+      tsukiji: { name: '筑地外市场', x: 350, y: 250, type: 'food', icon: '\uf2e7', img: '', scene: '寿司海鲜圣地', desc: '东京著名海鲜市场，新鲜刺身、寿司、玉子烧汇聚，烟火气十足的美食天堂。' },
+      tokyotower: { name: '东京铁塔', x: 400, y: 290, type: 'checkin', icon: '\uf030', img: '', scene: '经典红白塔', desc: '333米经典地标，红白相间塔身，大眺望厅俯瞰东京，日式情怀满满。' }
+    },
+    itinerary: {
+      1: [
+        { time: '08:00', spot: '浅草寺', duration: '4小时', transport: '轮渡', from: '码头', dist: '500m', cost: '免费', detail: '参拜雷门，逛仲见世商店街', tags: ['必去','古刹'] },
+        { time: '13:00', spot: '东京晴空塔', duration: '2小时', transport: '步行', from: '浅草寺', dist: '1.5km', cost: '¥110', detail: '登展望台俯瞰东京全景', tags: ['地标','观景'] },
+        { time: '16:00', spot: 'teamLab Planets', duration: '2小时', transport: '地铁', from: '东京晴空塔', dist: '5km', cost: '¥190', detail: '沉浸式数字艺术，需提前预约', tags: ['网红','艺术'] },
+        { time: '19:00', spot: '东京铁塔', duration: '2小时', transport: '地铁', from: 'teamLab Planets', dist: '8km', cost: '¥60', detail: '经典地标观夜景', tags: ['夜景','地标'] }
+      ],
+      2: [
+        { time: '08:00', spot: '东京迪士尼海洋', duration: '10小时', transport: 'JR', from: '酒店', dist: '15km', cost: '¥430', detail: '全天畅玩海洋迪士尼', tags: ['乐园','亲子'] }
+      ],
+      3: [
+        { time: '09:00', spot: '三鷹吉卜力美术馆', duration: '2小时', transport: 'JR+巴士', from: '酒店', dist: '20km', cost: '¥50', detail: '宫崎骏童话世界，需提前预约', tags: ['文艺','预约'] },
+        { time: '13:00', spot: '哈利波特影城', duration: '4小时', transport: '地铁', from: '三鷹吉卜力美术馆', dist: '12km', cost: '¥315', detail: '沉浸式魔法世界体验', tags: ['打卡','魔法'] },
+        { time: '18:00', spot: 'SHIBUYA SKY', duration: '1.5小时', transport: '地铁', from: '哈利波特影城', dist: '8km', cost: '¥100', detail: '涩谷顶层观日落夜景', tags: ['出片','夜景'] }
+      ]
+    },
+    hotels: [
+      { name: '东京浅草曼迪设计酒店', price: '¥400-750/晚', rating: 4.5, tags: ['设计感','近浅草寺'], image: '🏨', source: 'xhs' },
+      { name: '东京六本木光芒饭店', price: '¥600-1100/晚', rating: 4.6, tags: ['夜景','六本木'], image: '🌆', source: 'dy' },
+      { name: '东京纪尾井町王子画廊酒店', price: '¥2000-4000/晚', rating: 4.8, tags: ['奢华','地标'], image: '🗼', source: 'xhs' }
+    ],
+    foods: [
+      { name: '米其林回转寿司', shop: '银座おのでら', price: '¥15起', tags: ['米其林','寿司'], emoji: '🍣', source: 'xhs' },
+      { name: '天丼', shop: '金子半之助', price: '¥50', tags: ['天妇罗','排队'], emoji: '🍤', source: 'dy' },
+      { name: '黑毛和牛寿喜烧', shop: '浅草今半', price: '¥250-400', tags: ['和牛','寿喜烧'], emoji: '🥘', source: 'xhs' },
+      { name: '柚子盐拉面', shop: 'AFURI', price: '¥50-75', tags: ['拉面','柚子盐'], emoji: '🍜', source: 'dy' },
+      { name: '海胆海鲜丼', shop: '筑地虎杖', price: '¥150-250', tags: ['海胆','海鲜'], emoji: '🍱', source: 'xhs' }
+    ],
+    checkins: [
+      { name: 'SHIBUYA SKY涩谷观景台', desc: '270°俯瞰涩谷十字路口', color: 'from-purple-400 to-pink-500' },
+      { name: '东京铁塔', desc: '经典红白塔夜景', color: 'from-red-400 to-orange-500' },
+      { name: '浅草寺雷门+人力车', desc: '江户风情合影', color: 'from-amber-400 to-red-500' },
+      { name: 'teamLab Planets豊洲', desc: '光影花海沉浸艺术', color: 'from-cyan-400 to-blue-500' }
+    ]
+  },
+
+  // ==================== 3. 大阪 ====================
+  osaka: {
+    name: '大阪',
+    nameEn: 'Osaka',
+    country: '日本',
+    flag: '🇯🇵',
+    currency: '日元 (JPY)',
+    exchangeRate: '1 CNY ≈ 21 JPY',
+    bestSeason: '春季（3-5月）、秋季（10-11月）',
+    avgTemp: '约17°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      osakacastle: { name: '大阪城公园', x: 350, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '天下名城', desc: '丰臣秀吉建造的宏伟城堡，天守阁金碧辉煌，樱花季美不胜收，大阪象征。' },
+      dotonbori: { name: '道顿堀心斋桥', x: 280, y: 300, type: 'food', icon: '\uf2e7', img: '', scene: '天下厨房', desc: '大阪最繁华美食街，固力果招牌、章鱼烧、大阪烧，霓虹灯下的不夜城。' },
+      tsutenkaku: { name: '通天阁', x: 220, y: 280, type: 'attraction', icon: '\uf3c5', img: '', scene: '新世界复古', desc: '通天阁是大阪复古地标，新世界街区怀旧氛围浓厚，炸串发源地。' },
+      umeda: { name: '梅田蓝天大厦', x: 330, y: 150, type: 'checkin', icon: '\uf030', img: '', scene: '空中庭园', desc: '173米空中庭园展望台，360°环型屋顶无遮挡，黄昏夜景浪漫满分。' },
+      usj: { name: '大阪环球影城', x: 150, y: 350, type: 'attraction', icon: '\uf3c5', img: '', scene: '电影主题乐园', desc: '日本环球影城，哈利波特魔法世界、超级任天堂世界，刺激游乐设施齐聚。' },
+      kaiyukan: { name: '海游馆', x: 180, y: 320, type: 'attraction', icon: '\uf3c5', img: '', scene: '世界级水族馆', desc: '世界最大级水族馆，鲸鲨悠游其中，环太平洋火山带海洋生物汇聚。' },
+      abeno: { name: '阿倍野HARUKAS', x: 300, y: 350, type: 'checkin', icon: '\uf030', img: '', scene: '日本第一高楼', desc: '300米日本最高摩天大楼，60层观景台HARUKAS 300，360°俯瞰大阪平原。' },
+      kuromon: { name: '黑门市场', x: 250, y: 250, type: 'food', icon: '\uf2e7', img: '', scene: '大阪厨房', desc: '大阪人的厨房，近200年历史传统市场，海鲜、和牛、小吃琳琅满目。' }
+    },
+    itinerary: {
+      1: [
+        { time: '08:00', spot: '黑门市场', duration: '2小时', transport: '地铁', from: '酒店', dist: '3km', cost: '¥25', detail: '大阪厨房吃海鲜小吃早餐', tags: ['美食','市场'] },
+        { time: '11:00', spot: '道顿堀心斋桥', duration: '4小时', transport: '步行', from: '黑门市场', dist: '1km', cost: '¥100', detail: '逛吃固力果招牌与美食街', tags: ['美食','购物'] },
+        { time: '16:00', spot: '通天阁', duration: '1.5小时', transport: '地铁', from: '道顿堀心斋桥', dist: '3km', cost: '¥45', detail: '新世界复古街区打卡', tags: ['复古','地标'] }
+      ],
+      2: [
+        { time: '09:00', spot: '大阪城公园', duration: '2.5小时', transport: '地铁', from: '酒店', dist: '6km', cost: '免费', detail: '参观天守阁与公园', tags: ['必去','名城'] },
+        { time: '13:00', spot: '梅田蓝天大厦', duration: '1.5小时', transport: '地铁', from: '大阪城公园', dist: '6km', cost: '¥60', detail: '空中庭园观景', tags: ['出片','观景'] },
+        { time: '16:00', spot: '阿倍野HARUKAS', duration: '1.5小时', transport: '地铁', from: '梅田蓝天大厦', dist: '8km', cost: '¥60', detail: '日本第一高楼看日落', tags: ['高楼','夜景'] }
+      ],
+      3: [
+        { time: '08:00', spot: '大阪环球影城', duration: '10小时', transport: 'JR', from: '酒店', dist: '15km', cost: '¥430', detail: '全天畅玩USJ', tags: ['乐园','亲子'] }
+      ]
+    },
+    hotels: [
+      { name: '大阪本町微笑酒店', price: '¥500-1000/晚', rating: 4.3, tags: ['性价比','市中心'], image: '🏨', source: 'xhs' },
+      { name: '大阪难波光芒酒店', price: '¥600-1250/晚', rating: 4.5, tags: ['近难波','购物'], image: '🌃', source: 'dy' },
+      { name: '大阪梅田阪急国际饭店', price: '¥1250-2500/晚', rating: 4.7, tags: ['高端','梅田'], image: '🏢', source: 'xhs' }
+    ],
+    foods: [
+      { name: '章鱼烧', shop: '甲贺流', price: '¥30-40', tags: ['必吃','街头'], emoji: '🐙', source: 'xhs' },
+      { name: '大阪烧', shop: '千房', price: '¥50-75', tags: ['经典','铁板'], emoji: '🥞', source: 'dy' },
+      { name: '炸串', shop: '串炸达摩', price: '¥8-15/串', tags: ['新世界','蘸酱'], emoji: '🍢', source: 'xhs' },
+      { name: '豚骨拉面', shop: '一兰拉面', price: '¥50', tags: ['拉面','一人食'], emoji: '🍜', source: 'dy' },
+      { name: '箱寿司', shop: '本家吉野', price: '¥100-150', tags: ['老字号','寿司'], emoji: '🍣', source: 'xhs' }
+    ],
+    checkins: [
+      { name: '道顿堀固力果招牌', desc: '大阪经典合影地标', color: 'from-blue-400 to-green-500' },
+      { name: '梅田蓝天大厦空中庭园', desc: '360°环型屋顶夜景', color: 'from-indigo-400 to-purple-500' },
+      { name: '通天阁+新世界', desc: '复古怀旧街区', color: 'from-yellow-400 to-amber-500' },
+      { name: '阿倍野HARUKAS 300', desc: '日本第一高楼观景', color: 'from-sky-400 to-blue-500' }
+    ]
+  },
+
+  // ==================== 4. 曼谷 ====================
+  bangkok: {
+    name: '曼谷',
+    nameEn: 'Bangkok',
+    country: '泰国',
+    flag: '🇹🇭',
+    currency: '泰铢 (THB)',
+    exchangeRate: '1 CNY ≈ 5 THB',
+    bestSeason: '凉季（11月-次年2月）',
+    avgTemp: '约28°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      grandpalace: { name: '大皇宫玉佛寺', x: 300, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '王室金碧辉煌', desc: '泰国王宫建筑群，金碧辉煌的宫殿与玉佛寺，曼谷必去地标，庄严神圣。' },
+      watpho: { name: '卧佛寺', x: 280, y: 220, type: 'attraction', icon: '\uf3c5', img: '', scene: '巨大卧佛', desc: '曼谷最古老寺庙，46米巨大卧佛金身庄严，传统泰式按摩发源地。' },
+      watarun: { name: '郑王庙', x: 250, y: 180, type: 'attraction', icon: '\uf3c5', img: '', scene: '黎明寺塔', desc: '湄南河畔的黎明寺，高棉风格塔林直插云霄，日落剪影是曼谷经典画面。' },
+      iconsiam: { name: 'ICONSIAM', x: 200, y: 300, type: 'checkin', icon: '\uf030', img: '', scene: '湄南河畔商城', desc: '曼谷顶级河畔购物中心，室内水上市场、奢华品牌、灯光秀汇聚。' },
+      chatuchak: { name: '洽图恰市集', x: 400, y: 120, type: 'attraction', icon: '\uf3c5', img: '', scene: '亚洲最大市集', desc: '周末限定的亚洲最大露天市集，上万摊位，服饰、手作、美食应有尽有。' },
+      mahanakhon: { name: 'Mahanakhon SkyWalk', x: 450, y: 250, type: 'checkin', icon: '\uf030', img: '', scene: '玻璃步道观景', desc: '314米高空玻璃步道，78层360°透明观景台，俯瞰曼谷全景心跳加速。' },
+      erawan: { name: '四面佛', x: 420, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '有求必应', desc: '曼谷香火最旺的神龛，四面佛有求必应，信徒虔诚还愿，灵验之名远播。' },
+      asiatique: { name: 'Asiatique河滨夜市', x: 350, y: 350, type: 'checkin', icon: '\uf030', img: '', scene: '湄南河夜市', desc: '湄南河畔大型夜市，摩天轮、河景餐厅、特色店铺，乘船前往别有情趣。' },
+      tichuca: { name: '水母酒吧', x: 460, y: 270, type: 'checkin', icon: '\uf030', img: '', scene: '水母灯光网红', desc: 'Tichuca水母酒吧，巨型水母灯光装置，霓虹梦幻，曼谷人气打卡点。' },
+      thipsamai: { name: 'Thip Samai炒河粉', x: 430, y: 310, type: 'food', icon: '\uf2e7', img: '', scene: '泰式炒河粉之王', desc: '曼谷最负盛名的炒河粉老店，米其林推荐，蛋包河粉外酥内嫩。' },
+      joddnight: { name: '乔德夜市', x: 470, y: 330, type: 'checkin', icon: '\uf030', img: '', scene: '曼谷潮流夜市', desc: '曼谷新晋人气夜市，火山排骨、水果冰沙、街头小吃，烟火气十足。' }
+    },
+    itinerary: {
+      1: [
+        { time: '09:00', spot: '大皇宫玉佛寺', duration: '3小时', transport: '船', from: '码头', dist: '40min', cost: '¥100', detail: '参观金碧辉煌王宫与玉佛寺', tags: ['必去','王宫'] },
+        { time: '13:00', spot: '卧佛寺', duration: '1.5小时', transport: '步行', from: '大皇宫玉佛寺', dist: '500m', cost: '¥20', detail: '参拜巨大卧佛，体验泰式按摩', tags: ['古寺','按摩'] },
+        { time: '15:00', spot: '郑王庙', duration: '1.5小时', transport: '渡轮', from: '卧佛寺', dist: '5min', cost: '¥20', detail: '登塔俯瞰湄南河日落', tags: ['出片','日落'] },
+        { time: '18:00', spot: 'Asiatique河滨夜市', duration: '3小时', transport: '船', from: '郑王庙', dist: '15min', cost: '免费', detail: '摩天轮与河景夜市', tags: ['夜市','夜景'] }
+      ],
+      2: [
+        { time: '09:00', spot: '四面佛', duration: '0.5小时', transport: 'BTS', from: '酒店', dist: '3km', cost: '免费', detail: '拜四面佛祈愿', tags: ['祈福','灵验'] },
+        { time: '10:30', spot: '洽图恰市集', duration: '3小时', transport: 'BTS', from: '四面佛', dist: '4km', cost: '免费', detail: '逛亚洲最大周末市集', tags: ['购物','市集'] },
+        { time: '15:00', spot: 'Mahanakhon SkyWalk', duration: '1.5小时', transport: 'BTS', from: '洽图恰市集', dist: '5km', cost: '¥176', detail: '玻璃步道高空观景', tags: ['出片','高空'] },
+        { time: '18:00', spot: '水母酒吧', duration: '3小时', transport: 'BTS', from: 'Mahanakhon SkyWalk', dist: '5km', cost: '¥80', detail: '网红水母灯光打卡小酌', tags: ['网红','夜生活'] }
+      ],
+      3: [
+        { time: '10:00', spot: 'ICONSIAM', duration: '4小时', transport: '船', from: '酒店', dist: '10min', cost: '免费', detail: '逛河畔商城与室内水上市场', tags: ['购物','商场'] },
+        { time: '14:30', spot: 'Thip Samai炒河粉', duration: '1小时', transport: '地铁', from: 'ICONSIAM', dist: '8km', cost: '¥12', detail: '品尝泰式炒河粉之王', tags: ['美食','必吃'] },
+        { time: '16:00', spot: '乔德夜市', duration: '3小时', transport: 'MRT', from: 'Thip Samai炒河粉', dist: '5km', cost: '免费', detail: '火山排骨与街头小吃', tags: ['夜市','美食'] }
+      ]
+    },
+    hotels: [
+      { name: '宜必思曼谷暹罗饭店', price: '¥400-500/晚', rating: 8.3, tags: ['性价比','近BTS'], image: '🏨', source: 'xhs' },
+      { name: '曼谷暹罗设计饭店', price: '¥600-900/晚', rating: 8.5, tags: ['设计感','暹罗'], image: '🕌', source: 'dy' },
+      { name: '曼谷诺富特素坤逸20号', price: '¥1000-1200/晚', rating: 4.5, tags: ['商务','素坤逸'], image: '🌆', source: 'xhs' }
+    ],
+    foods: [
+      { name: '泰式炒河粉', shop: 'Thip Samai', price: '¥12', tags: ['必吃','米其林'], emoji: '🍜', source: 'xhs' },
+      { name: '芒果糯米饭', shop: 'Mae Varee', price: '¥20-24', tags: ['甜品','芒果'], emoji: '🥭', source: 'dy' },
+      { name: '冬阴功汤', shop: '街头小摊', price: '¥10-16', tags: ['酸辣','街头'], emoji: '🍲', source: 'xhs' },
+      { name: '绿咖喱', shop: 'Blue Elephant', price: '¥60', tags: ['咖喱','餐厅'], emoji: '🍛', source: 'dy' },
+      { name: '船面', shop: '胜利纪念碑', price: '¥3', tags: ['特色','小碗'], emoji: '🥡', source: 'xhs' }
+    ],
+    checkins: [
+      { name: '水母酒吧Tichuca', desc: '巨型水母灯光装置', color: 'from-fuchsia-400 to-purple-500' },
+      { name: '郑王庙日落观景餐厅', desc: '河畔看黎明寺剪影', color: 'from-orange-400 to-pink-500' },
+      { name: 'Mahanakhon SkyWalk玻璃步道', desc: '314米高空透明步道', color: 'from-slate-400 to-blue-500' },
+      { name: 'ICONSIAM室内水上市场', desc: '商场里的水上市场', color: 'from-teal-400 to-cyan-500' }
+    ]
+  },
+
+  // ==================== 5. 首尔 ====================
+  seoul: {
+    name: '首尔',
+    nameEn: 'Seoul',
+    country: '韩国',
+    flag: '🇰🇷',
+    currency: '韩元 (KRW)',
+    exchangeRate: '1 CNY ≈ 190 KRW',
+    bestSeason: '春季（4-5月）、秋季（9-11月）',
+    avgTemp: '约13°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      gyeongbok: { name: '景福宫', x: 300, y: 180, type: 'attraction', icon: '\uf3c5', img: '', scene: '朝鲜正宫', desc: '朝鲜王朝正宫，宏伟宫殿与守门将换岗仪式，穿韩服免费入内，穿越古今。' },
+      bukchon: { name: '北村韩屋村', x: 330, y: 150, type: 'checkin', icon: '\uf030', img: '', scene: '韩屋小巷', desc: '朝鲜时代两班住宅区，传统韩屋错落有致，8号坡道俯瞰首尔塔经典。' },
+      namsan: { name: '南山首尔塔', x: 400, y: 250, type: 'attraction', icon: '\uf3c5', img: '', scene: '首尔夜景地标', desc: 'N首尔塔是首尔地标，缆车登顶俯瞰首尔全景，爱情锁墙浪漫氛围。' },
+      myeongdong: { name: '明洞商圈', x: 380, y: 220, type: 'attraction', icon: '\uf3c5', img: '', scene: '美妆购物天堂', desc: '首尔最热闹商圈，美妆品牌、时尚服饰、街头小吃汇聚，购物天堂。' },
+      ddp: { name: '东大门DDP', x: 450, y: 200, type: 'checkin', icon: '\uf030', img: '', scene: '未来感设计', desc: '东大门设计广场，扎哈·哈迪德设计，流线型银色建筑，24小时时尚购物。' },
+      seongsu: { name: '圣水洞', x: 500, y: 180, type: 'checkin', icon: '\uf030', img: '', scene: '工业风咖啡街', desc: '旧工厂改造的工业风街区，网红咖啡店、买手店林立，首尔潮流新地标。' },
+      gwangjang: { name: '广藏市场', x: 350, y: 230, type: 'food', icon: '\uf2e7', img: '', scene: '百年传统市场', desc: '首尔最古老传统市场，绿豆煎饼、活章鱼、麻药紫菜包饭，地道美食聚集。' },
+      lotteworld: { name: '乐天世界', x: 550, y: 280, type: 'attraction', icon: '\uf3c5', img: '', scene: '室内主题乐园', desc: '世界最大室内主题乐园，室内室外结合，滑冰场与城堡，四季皆宜。' },
+      hongdae: { name: '弘大商圈', x: 250, y: 300, type: 'attraction', icon: '\uf3c5', img: '', scene: '青春艺术街', desc: '弘益大学周边青春街区，街头表演、独立咖啡、潮牌服饰，夜生活丰富。' },
+      sinchon: { name: '新村烤肉街', x: 270, y: 250, type: 'food', icon: '\uf2e7', img: '', scene: '韩式烤肉一条街', desc: '新村烤肉街聚集多家老字号烤肉店，韩牛与五花肉现烤，肉香四溢。' }
+    },
+    itinerary: {
+      1: [
+        { time: '14:00', spot: '明洞商圈', duration: '3小时', transport: '地铁', from: '机场', dist: '60min', cost: '免费', detail: '逛美妆购物与街头小吃', tags: ['购物','美食'] },
+        { time: '18:00', spot: '南山首尔塔', duration: '2小时', transport: '步行', from: '明洞商圈', dist: '15min', cost: '¥260', detail: '缆车登顶看首尔夜景', tags: ['夜景','地标'] }
+      ],
+      2: [
+        { time: '10:00', spot: '弘大商圈', duration: '3小时', transport: '地铁', from: '酒店', dist: '8km', cost: '免费', detail: '逛青春艺术街区与独立咖啡', tags: ['文艺','购物'] },
+        { time: '13:00', spot: '新村烤肉街', duration: '1.5小时', transport: '地铁', from: '弘大商圈', dist: '2km', cost: '¥120', detail: '现烤韩牛与五花肉午餐', tags: ['美食','烤肉'] },
+        { time: '16:00', spot: '东大门DDP', duration: '2小时', transport: '地铁', from: '新村烤肉街', dist: '5km', cost: '免费', detail: '未来感建筑与时尚购物', tags: ['出片','设计'] }
+      ],
+      3: [
+        { time: '09:00', spot: '景福宫', duration: '2小时', transport: '地铁', from: '酒店', dist: '6km', cost: '免费', detail: '穿韩服游朝鲜正宫', tags: ['必去','韩服'] },
+        { time: '11:30', spot: '北村韩屋村', duration: '1.5小时', transport: '步行', from: '景福宫', dist: '500m', cost: '免费', detail: '逛韩屋小巷8号坡道', tags: ['出片','韩屋'] },
+        { time: '13:30', spot: '广藏市场', duration: '1.5小时', transport: '地铁', from: '北村韩屋村', dist: '2km', cost: '¥83', detail: '绿豆煎饼与活章鱼午餐', tags: ['美食','市场'] },
+        { time: '15:30', spot: '圣水洞', duration: '3小时', transport: '地铁', from: '广藏市场', dist: '4km', cost: '免费', detail: '逛工业风咖啡与买手店', tags: ['网红','咖啡'] }
+      ]
+    },
+    hotels: [
+      { name: '明洞九树2号精品酒店', price: '¥400-600/晚', rating: 8.5, tags: ['近明洞','精品'], image: '🏨', source: 'xhs' },
+      { name: '东大门金斯敦空中花园', price: '¥350-500/晚', rating: 8.3, tags: ['空中花园','东大门'], image: '🌃', source: 'dy' },
+      { name: '首尔Naru大使酒店', price: '¥800-1200/晚', rating: 9.0, tags: ['高端','明洞'], image: '🏛️', source: 'xhs' }
+    ],
+    foods: [
+      { name: '韩式炸鸡啤酒', shop: '桥村炸鸡', price: '¥88', tags: ['必吃','炸鸡'], emoji: '🍗', source: 'xhs' },
+      { name: '韩牛烤肉', shop: '朝鲜火炉', price: '¥120', tags: ['韩牛','烤肉'], emoji: '🥩', source: 'dy' },
+      { name: '人参鸡汤', shop: '土俗村', price: '¥100', tags: ['滋补','景福宫'], emoji: '🍲', source: 'xhs' },
+      { name: '部队锅', shop: '三清洞摩西', price: '¥83', tags: ['韩式','火锅'], emoji: '🍜', source: 'dy' },
+      { name: '酱蟹', shop: '首尔酱蟹名店', price: '¥150-300', tags: ['特色','酱蟹'], emoji: '🦀', source: 'xhs' }
+    ],
+    checkins: [
+      { name: '北村韩屋村8号坡道', desc: '韩屋与首尔塔同框', color: 'from-rose-400 to-pink-500' },
+      { name: '圣水洞工业街区', desc: '旧工厂改造咖啡街', color: 'from-stone-400 to-amber-500' },
+      { name: '益善洞韩屋街', desc: '复古韩屋咖啡巷', color: 'from-amber-400 to-orange-500' },
+      { name: '南山首尔塔LED玫瑰花园', desc: '灯光玫瑰浪漫夜景', color: 'from-red-400 to-rose-500' }
+    ]
+  },
+
+  // ==================== 6. 巴黎 ====================
+  paris: {
+    name: '巴黎',
+    nameEn: 'Paris',
+    country: '法国',
+    flag: '🇫🇷',
+    currency: '欧元 (EUR)',
+    exchangeRate: '1 CNY ≈ 0.13 EUR',
+    bestSeason: '春末夏初（5-6月）、初秋（9-10月）',
+    avgTemp: '约12°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      eiffel: { name: '埃菲尔铁塔', x: 200, y: 250, type: 'attraction', icon: '\uf3c5', img: '', scene: '巴黎铁娘子', desc: '巴黎永恒地标，324米钢铁塔身，登顶俯瞰巴黎全景，整点闪灯浪漫至极。' },
+      louvre: { name: '卢浮宫', x: 350, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '艺术殿堂', desc: '世界最大艺术博物馆，蒙娜丽莎、断臂维纳斯、胜利女神，艺术宝库。' },
+      arcdetriomphe: { name: '凯旋门', x: 180, y: 180, type: 'attraction', icon: '\uf3c5', img: '', scene: '雄狮凯旋', desc: '拿破仑下令建造的雄狮凯旋门，登顶可俯瞰香榭丽舍十二条放射大道。' },
+      versailles: { name: '凡尔赛宫', x: 100, y: 350, type: 'attraction', icon: '\uf3c5', img: '', scene: '王室奢华', desc: '路易十四的奢华王宫，镜厅金碧辉煌，法式花园恢宏，欧洲宫廷典范。' },
+      seine: { name: '塞纳河游船', x: 300, y: 280, type: 'attraction', icon: '\uf3c5', img: '', scene: '巴黎母亲河', desc: '乘船漫游塞纳河，途经铁塔、卢浮宫、圣母院，两岸世界遗产尽收眼底。' },
+      saccoeur: { name: '蒙马特圣心堂', x: 400, y: 120, type: 'attraction', icon: '\uf3c5', img: '', scene: '白色圣殿', desc: '蒙马特高地白色圣心大教堂，拜占庭风格穹顶，俯瞰巴黎全城，画家广场。' },
+      orsay: { name: '奥赛博物馆', x: 320, y: 240, type: 'attraction', icon: '\uf3c5', img: '', scene: '印象派殿堂', desc: '火车站改建的印象派美术馆，莫奈、梵高、雷诺阿名作汇聚，艺术朝圣。' },
+      saintechapelle: { name: '圣礼拜堂', x: 370, y: 220, type: 'checkin', icon: '\uf030', img: '', scene: '彩色玻璃', desc: '哥特式瑰宝，15扇巨型彩色玻璃窗绘满圣经故事，阳光透入如梦如幻。' },
+      eiffelsparkle: { name: '铁塔闪灯', x: 210, y: 260, type: 'checkin', icon: '\uf030', img: '', scene: '整点金色闪烁', desc: '埃菲尔铁塔每晚整点金色闪灯五分钟，与夜空交织，巴黎最浪漫瞬间。' },
+      marais: { name: '玛黑区晚餐', x: 380, y: 260, type: 'food', icon: '\uf2e7', img: '', scene: '巴黎潮人街区', desc: '玛黑区是巴黎潮流街区，精品店、画廊、小酒馆林立，法式晚餐氛围绝佳。' },
+      tertre: { name: '特莱特广场', x: 410, y: 110, type: 'checkin', icon: '\uf030', img: '', scene: '画家小广场', desc: '蒙马特画家广场，街头艺术家现场作画，露天咖啡座，波西米亚风情。' }
+    },
+    itinerary: {
+      1: [
+        { time: '09:00', spot: '埃菲尔铁塔', duration: '2小时', transport: '地铁', from: '酒店', dist: '5km', cost: '€27', detail: '登塔俯瞰巴黎全景', tags: ['必去','地标'] },
+        { time: '14:00', spot: '塞纳河游船', duration: '1小时', transport: '步行', from: '埃菲尔铁塔', dist: '800m', cost: '€18', detail: '游船漫游塞纳河两岸', tags: ['观光','游船'] },
+        { time: '21:00', spot: '铁塔闪灯', duration: '0.5小时', transport: '步行', from: '塞纳河游船', dist: '1km', cost: '免费', detail: '观看整点金色闪灯', tags: ['夜景','浪漫'] }
+      ],
+      2: [
+        { time: '09:00', spot: '卢浮宫', duration: '4小时', transport: '地铁', from: '酒店', dist: '3km', cost: '€22', detail: '赏蒙娜丽莎与镇馆三宝', tags: ['必去','艺术'] },
+        { time: '14:00', spot: '奥赛博物馆', duration: '2.5小时', transport: '步行', from: '卢浮宫', dist: '600m', cost: '€16', detail: '印象派名作朝圣', tags: ['艺术','印象派'] },
+        { time: '18:00', spot: '玛黑区晚餐', duration: '2小时', transport: '地铁', from: '奥赛博物馆', dist: '3km', cost: '€30', detail: '潮人街区法式晚餐', tags: ['美食','街区'] }
+      ],
+      3: [
+        { time: '10:00', spot: '凯旋门', duration: '1.5小时', transport: '地铁', from: '酒店', dist: '4km', cost: '€13', detail: '登顶看香榭丽舍放射大道', tags: ['地标','观景'] },
+        { time: '14:00', spot: '蒙马特圣心堂', duration: '2.5小时', transport: '地铁', from: '凯旋门', dist: '4km', cost: '免费', detail: '白色圣殿俯瞰巴黎全城', tags: ['必去','教堂'] },
+        { time: '17:00', spot: '特莱特广场', duration: '1小时', transport: '步行', from: '蒙马特圣心堂', dist: '500m', cost: '免费', detail: '画家广场与露天咖啡', tags: ['文艺','出片'] }
+      ]
+    },
+    hotels: [
+      { name: 'Hôtel Terrass蒙马特', price: '€120-220/晚', rating: 4.4, tags: ['蒙马特','露台'], image: '🏨', source: 'xhs' },
+      { name: 'Hôtel des Arts Montmartre', price: '€185-210/晚', rating: 4.7, tags: ['艺术','设计'], image: '🎨', source: 'dy' },
+      { name: 'Mercure Paris Montmartre', price: '€100-155/晚', rating: 4.3, tags: ['连锁','性价比'], image: '🗼', source: 'xhs' }
+    ],
+    foods: [
+      { name: '焗蜗牛', shop: 'Le Bouillon Chartier', price: '€10-15', tags: ['法餐','经典'], emoji: '🐌', source: 'xhs' },
+      { name: '鹅肝', shop: 'le Comptoir de la Gastronomie', price: '€25-40', tags: ['法餐','高级'], emoji: '🥘', source: 'dy' },
+      { name: '法式洋葱汤', shop: 'Café de la Paix', price: '€12-18', tags: ['经典','暖胃'], emoji: '🍲', source: 'xhs' },
+      { name: '马卡龙', shop: 'Pierre Hermé', price: '€2-3/个', tags: ['甜品','名店'], emoji: '🧁', source: 'dy' },
+      { name: '朗姆酒蛋糕', shop: 'Stohrer', price: '€5-8', tags: ['甜品','老字号'], emoji: '🍰', source: 'xhs' }
+    ],
+    checkins: [
+      { name: 'Bir-Hakeim桥', desc: '盗梦空间同款铁塔取景', color: 'from-amber-400 to-yellow-500' },
+      { name: 'Trocadéro广场', desc: '铁塔最佳合影机位', color: 'from-pink-400 to-rose-500' },
+      { name: '蒙马特圣心堂台阶', desc: '俯瞰巴黎全城', color: 'from-indigo-400 to-blue-500' },
+      { name: '卢浮宫玻璃金字塔', desc: '贝聿铭经典建筑', color: 'from-cyan-400 to-teal-500' }
+    ]
+  },
+
+  // ==================== 7. 新加坡 ====================
+  singapore: {
+    name: '新加坡',
+    nameEn: 'Singapore',
+    country: '新加坡',
+    flag: '🇸🇬',
+    currency: '新加坡元 (SGD)',
+    exchangeRate: '1 CNY ≈ 0.19 SGD',
+    bestSeason: '全年皆宜（2-4月较干爽）',
+    avgTemp: '约27°C',
+    days: 3,
+    mapCenter: { x: 400, y: 250 },
+    spots: {
+      gardensbythebay: { name: '滨海湾花园', x: 400, y: 250, type: 'attraction', icon: '\uf3c5', img: '', scene: '超级树丛林', desc: '未来感花园，18棵超级树灯光秀，云雾林与花穹温室，新加坡绿色名片。' },
+      merlion: { name: '鱼尾狮公园', x: 350, y: 220, type: 'checkin', icon: '\uf030', img: '', scene: '新加坡象征', desc: '鱼尾狮像是新加坡标志，面对滨海湾，与金沙酒店、艺术科学博物馆合影。' },
+      sentosa: { name: '圣淘沙岛', x: 250, y: 380, type: 'attraction', icon: '\uf3c5', img: '', scene: '度假玩乐岛', desc: '圣淘沙岛度假胜地，环球影城、S.E.A.海洋馆、海滩，玩乐天堂。' },
+      clarkequay: { name: '克拉码头', x: 330, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '河畔酒吧街', desc: '新加坡河畔酒吧餐厅聚集地，彩色店铺灯光璀璨，夜生活热门去处。' },
+      chinatown: { name: '牛车水', x: 300, y: 180, type: 'food', icon: '\uf2e7', img: '', scene: '华人文化街', desc: '新加坡唐人街，佛牙寺、老店屋、美食街，华人文化与南洋风情交融。' },
+      kampongglam: { name: '甘榜格南', x: 380, y: 150, type: 'checkin', icon: '\uf030', img: '', scene: '阿拉伯风情', desc: '马来阿拉伯文化区，苏丹回教堂、哈芝巷涂鸦，异域风情浓厚。' },
+      nightsafari: { name: '夜间动物园', x: 150, y: 100, type: 'attraction', icon: '\uf3c5', img: '', scene: '夜行动物世界', desc: '世界首个夜间动物园，乘游览车近距离观察夜行动物，独特体验。' },
+      jewel: { name: '星耀樟宜', x: 550, y: 300, type: 'checkin', icon: '\uf030', img: '', scene: '机场雨漩涡', desc: '樟宜机场室内奇观，40米室内瀑布雨漩涡，森林谷绿植环绕，震撼视觉。' },
+      clarkequaycruise: { name: '克拉码头游船', x: 320, y: 190, type: 'attraction', icon: '\uf3c5', img: '', scene: '新加坡河游船', desc: '乘船漫游新加坡河，途经鱼尾狮、驳船码头、滨海湾，两岸夜景迷人。' },
+      laopasat: { name: '老巴刹沙爹街', x: 360, y: 210, type: 'food', icon: '\uf2e7', img: '', scene: '维多利亚美食', desc: '老巴刹是维多利亚式建筑，夜晚沙爹街烟火气十足，炭烤沙爹串飘香。' },
+      tiongbahru: { name: '中峇鲁市场', x: 270, y: 240, type: 'food', icon: '\uf2e7', img: '', scene: '本地人早市', desc: '中峇鲁熟食中心，本地人排队美食，水粿、米其林海南鸡饭，地道早餐。' },
+      littleindia: { name: '小印度', x: 460, y: 170, type: 'checkin', icon: '\uf030', img: '', scene: '印度色彩街区', desc: '新加坡印度文化区，色彩斑斓店屋、香料店、纱丽店，浓郁异国风情。' },
+      eastcoast: { name: '东海岸公园骑行', x: 520, y: 390, type: 'attraction', icon: '\uf3c5', img: '', scene: '海岸骑行道', desc: '东海岸公园15公里海岸骑行道，海风椰林，骑行野餐放松好去处。' },
+      katonglaksa: { name: '加东叻沙', x: 490, y: 370, type: 'food', icon: '\uf2e7', img: '', scene: '娘惹风味', desc: '加东叻沙以椰浆辣汤闻名，328加东叻沙是名店，娘惹风味必尝。' },
+      chinatowngift: { name: '牛车手信', x: 285, y: 175, type: 'food', icon: '\uf2e7', img: '', scene: '唐人街伴手礼', desc: '牛车水购买伴手礼，林志源肉干、满记甜品、传统糕点，手信一站搞定。' }
+    },
+    itinerary: {
+      1: [
+        { time: '09:00', spot: '滨海湾花园', duration: '3小时', transport: '地铁', from: '酒店', dist: '5km', cost: 'S$40', detail: '逛超级树与温室穹顶', tags: ['必去','花园'] },
+        { time: '13:00', spot: '鱼尾狮公园', duration: '0.5小时', transport: '步行', from: '滨海湾花园', dist: '800m', cost: '免费', detail: '与鱼尾狮合影', tags: ['地标','打卡'] },
+        { time: '14:00', spot: '克拉码头游船', duration: '1小时', transport: '步行', from: '鱼尾狮公园', dist: '1km', cost: 'S$25', detail: '新加坡河游船观光', tags: ['游船','观光'] },
+        { time: '18:00', spot: '老巴刹沙爹街', duration: '2小时', transport: '步行', from: '克拉码头游船', dist: '1km', cost: 'S$12', detail: '炭烤沙爹串晚餐', tags: ['美食','夜市'] }
+      ],
+      2: [
+        { time: '08:30', spot: '中峇鲁市场', duration: '1小时', transport: '地铁', from: '酒店', dist: '3km', cost: 'S$8', detail: '本地人早市吃早餐', tags: ['美食','早市'] },
+        { time: '10:30', spot: '小印度', duration: '2小时', transport: '巴士', from: '中峇鲁市场', dist: '5km', cost: '免费', detail: '逛印度色彩街区', tags: ['文化','出片'] },
+        { time: '13:00', spot: '甘榜格南', duration: '2小时', transport: '地铁', from: '小印度', dist: '3km', cost: '免费', detail: '逛哈芝巷涂鸦与回教堂', tags: ['网红','文化'] },
+        { time: '18:00', spot: '夜间动物园', duration: '3小时', transport: '巴士', from: '甘榜格南', dist: '15km', cost: 'S$50', detail: '夜游观察夜行动物', tags: ['特色','亲子'] }
+      ],
+      3: [
+        { time: '09:00', spot: '东海岸公园骑行', duration: '2小时', transport: 'Grab', from: '酒店', dist: '10km', cost: 'S$15', detail: '海岸骑行道骑车吹海风', tags: ['骑行','海景'] },
+        { time: '12:00', spot: '加东叻沙', duration: '1小时', transport: '巴士', from: '东海岸公园骑行', dist: '3km', cost: 'S$8', detail: '品尝娘惹风味叻沙', tags: ['美食','必吃'] },
+        { time: '14:00', spot: '牛车手信', duration: '2小时', transport: '地铁', from: '加东叻沙', dist: '6km', cost: '免费', detail: '牛车水买伴手礼', tags: ['购物','手信'] },
+        { time: '17:00', spot: '星耀樟宜', duration: '2小时', transport: '地铁', from: '牛车手信', dist: '20km', cost: 'S$40', detail: '机场看雨漩涡瀑布', tags: ['打卡','机场'] }
+      ]
+    },
+    hotels: [
+      { name: '滨海湾金沙酒店', price: 'S$400-700/晚', rating: 9.4, tags: ['无边泳池','地标'], image: '🏊', source: 'xhs' },
+      { name: '莱佛士酒店', price: 'S$800-1200/晚', rating: 9.6, tags: ['百年传奇','奢华'], image: '🌴', source: 'dy' },
+      { name: '客莱福酒店', price: 'S$120-200/晚', rating: 8.5, tags: ['性价比','连锁'], image: '🏨', source: 'xhs' }
+    ],
+    foods: [
+      { name: '海南鸡饭', shop: '天天海南鸡饭', price: 'S$5-8', tags: ['必吃','国民'], emoji: '🍗', source: 'xhs' },
+      { name: '肉骨茶', shop: '松发肉骨茶', price: 'S$8-12', tags: ['必吃','药膳'], emoji: '🍲', source: 'dy' },
+      { name: '叻沙', shop: '328加东叻沙', price: 'S$5-8', tags: ['娘惹','特色'], emoji: '🍜', source: 'xhs' },
+      { name: '辣椒螃蟹', shop: '芽笼海鲜', price: 'S$40-60', tags: ['国菜','海鲜'], emoji: '🦀', source: 'dy' },
+      { name: '沙爹', shop: '老巴刹沙爹街', price: 'S$10-15', tags: ['街头','炭烤'], emoji: '🍢', source: 'xhs' }
+    ],
+    checkins: [
+      { name: '滨海湾超级树', desc: '18棵超级树灯光秀', color: 'from-emerald-400 to-teal-500' },
+      { name: '哈芝巷涂鸦墙', desc: '彩色涂鸦艺术巷', color: 'from-pink-400 to-purple-500' },
+      { name: '如切加东娘惹老屋', desc: '彩色南洋娘惹店屋', color: 'from-cyan-400 to-blue-500' },
+      { name: '星耀樟宜雨漩涡', desc: '40米室内瀑布奇观', color: 'from-sky-400 to-indigo-500' }
+    ]
+  },
+
+  // ==================== 8. 伊斯坦布尔 ====================
+  istanbul: {
+    name: '伊斯坦布尔',
+    nameEn: 'Istanbul',
+    country: '土耳其',
+    flag: '🇹🇷',
+    currency: '土耳其里拉 (TRY)',
+    exchangeRate: '1 CNY ≈ 4.8 TRY',
+    bestSeason: '春季（4-6月）、秋季（9-11月）',
+    avgTemp: '约15°C',
+    days: 3,
+    mapCenter: { x: 350, y: 250 },
+    spots: {
+      hagiasophia: { name: '圣索菲亚大教堂', x: 280, y: 200, type: 'attraction', icon: '\uf3c5', img: '', scene: '千年穹顶', desc: '拜占庭建筑巅峰之作，1500年历史的大教堂与清真寺，巨型穹顶气势恢宏，马赛克壁画精美绝伦。' },
+      bluemosque: { name: '蓝色清真寺', x: 300, y: 230, type: 'attraction', icon: '\uf0f2', img: '', scene: '六塔清真寺', desc: '苏丹艾哈迈德清真寺，六座宣礼塔举世罕见，内部2万片伊兹尼克蓝色瓷砖铺就，光影梦幻。' },
+      topkapi: { name: '托普卡帕宫', x: 330, y: 170, type: 'attraction', icon: '\uf3c5', img: '', scene: '苏丹皇宫', desc: '奥斯曼帝国苏丹皇宫，珍宝馆藏稀世宝石，后花园俯瞰博斯普鲁斯海峡与金角湾，壮丽非凡。' },
+      grandbazaar: { name: '大巴扎', x: 250, y: 270, type: 'food', icon: '\uf2e7', img: '', scene: '千年集市', desc: '世界最大最古老的有顶市集，4000多家店铺，土耳其地毯、灯具、香料、珠宝琳琅满目，迷宫般体验。' },
+      basilicacistern: { name: '地下水宫殿', x: 310, y: 260, type: 'checkin', icon: '\uf030', img: '', scene: '地下柱林', desc: '拜占庭时期地下水宫殿，336根石柱倒映水中，美杜莎头基石神秘诡异，如梦似幻。' },
+      bosphorus: { name: '博斯普鲁斯海峡游船', x: 450, y: 260, type: 'attraction', icon: '\uf21a', img: '', scene: '欧亚海峡', desc: '乘船穿越分隔欧亚的海峡，两岸皇宫、清真寺、别墅错落有致，少女塔点缀其间，伊斯坦布尔最美航线。' },
+      galatatower: { name: '加拉塔塔', x: 230, y: 240, type: 'checkin', icon: '\uf030', img: '', scene: '中世纪石塔', desc: '热那亚人修建的中世纪石塔，登顶360°俯瞰伊斯坦布尔全景，金角湾与老城区尽收眼底。' },
+      balat: { name: '巴拉特区', x: 200, y: 310, type: 'checkin', icon: '\uf030', img: '', scene: '彩色老街区', desc: '伊斯坦布尔最文艺的老街区，粉蓝黄彩色奥斯曼老屋，石板路、古董店、咖啡馆，随手拍出ins风。' },
+      spicebazaar: { name: '香料巴扎', x: 350, y: 300, type: 'food', icon: '\uf2e7', img: '', scene: '埃及市场', desc: '又名埃及市场，色彩斑斓的香料堆、土耳其软糖、坚果干果，香气扑鼻，味觉与视觉盛宴。' },
+      suleymaniye: { name: '苏莱曼尼耶清真寺', x: 270, y: 190, type: 'attraction', icon: '\uf0f2', img: '', scene: '帝国清真寺', desc: '建筑大师锡南的巅峰之作，奥斯曼最美清真寺，庭院可俯瞰金角湾，日落时分震撼心灵。' }
+    },
+    itinerary: {
+      1: [
+        { time: '09:00', spot: '圣索菲亚大教堂', duration: '2小时', transport: '电车T1', from: '酒店', dist: '3km', cost: '免费', detail: '参观千年拜占庭杰作', tags: ['必去','世界遗产'] },
+        { time: '11:30', spot: '蓝色清真寺', duration: '1小时', transport: '步行', from: '圣索菲亚', dist: '200m', cost: '免费', detail: '六塔清真寺蓝色瓷砖', tags: ['必去','宗教'] },
+        { time: '13:00', spot: '地下水宫殿', duration: '1小时', transport: '步行', from: '蓝色清真寺', dist: '300m', cost: '450₺', detail: '地下石柱与美杜莎', tags: ['神秘','出片'] },
+        { time: '15:00', spot: '托普卡帕宫', duration: '3小时', transport: '步行', from: '地下水宫殿', dist: '500m', cost: '750₺', detail: '苏丹皇宫珍宝与花园', tags: ['皇宫','全景'] },
+        { time: '19:00', spot: '大巴扎', duration: '2小时', transport: '电车T1', from: '托普卡帕宫', dist: '1km', cost: '免费', detail: '逛千年集市买手信', tags: ['购物','夜市'] }
+      ],
+      2: [
+        { time: '09:00', spot: '加拉塔塔', duration: '1.5小时', transport: '地铁', from: '酒店', dist: '2km', cost: '650₺', detail: '登塔俯瞰老城区', tags: ['观景','出片'] },
+        { time: '11:00', spot: '巴拉特区', duration: '2小时', transport: '步行', from: '加拉塔塔', dist: '800m', cost: '免费', detail: '彩色老街拍照漫步', tags: ['文艺','拍照'] },
+        { time: '14:00', spot: '香料巴扎', duration: '1.5小时', transport: '电车T1', from: '巴拉特', dist: '2km', cost: '免费', detail: '品尝土耳其软糖', tags: ['美食','伴手礼'] },
+        { time: '16:00', spot: '苏莱曼尼耶清真寺', duration: '1小时', transport: '步行', from: '香料巴扎', dist: '1.5km', cost: '免费', detail: '最美清真寺看日落', tags: ['日落','建筑'] }
+      ],
+      3: [
+        { time: '10:00', spot: '博斯普鲁斯海峡游船', duration: '2小时', transport: '轮渡', from: 'Eminönü码头', dist: '0km', cost: '100₺', detail: '欧亚海峡风光游', tags: ['必去','游船'] },
+        { time: '13:00', spot: '大巴扎', duration: '2小时', transport: '步行', from: '码头', dist: '1km', cost: '免费', detail: '地毯、灯具、珠宝', tags: ['购物','砍价'] }
+      ]
+    },
+    hotels: [
+      { name: 'Four Seasons Sultanahmet', price: '€300-500/晚', rating: 9.5, tags: ['改造监狱','奢华'], image: '🏰', source: 'xhs' },
+      { name: 'Sultanahmet Palace Hotel', price: '€80-150/晚', rating: 8.8, tags: ['老城区','博斯普鲁斯景'], image: '🕌', source: 'dy' },
+      { name: 'Balat Art House Hotel', price: '€50-90/晚', rating: 9.0, tags: ['文艺','百年老屋'], image: '🎨', source: 'xhs' }
+    ],
+    foods: [
+      { name: '烤肉拼盘', shop: 'Çiya Sofrası', price: '180₺', tags: ['必吃','烤肉'], emoji: '🥩', source: 'dy' },
+      { name: '土耳其烤肉卷', shop: 'Karaköy Güllüoğlu', price: '80₺', tags: ['街头','经典'], emoji: '🌯', source: 'xhs' },
+      { name: '土耳其早餐', shop: 'Van Kahvaltı Evi', price: '150₺', tags: ['必吃','丰盛'], emoji: '🧀', source: 'dy' },
+      { name: '土耳其软糖', shop: 'Hafız Mustafa', price: '100₺/盒', tags: ['伴手礼','甜品'], emoji: '🍬', source: 'xhs' },
+      { name: '鱼三明治', shop: 'Eminönü鱼船', price: '60₺', tags: ['街头','新鲜'], emoji: '🐟', source: 'dy' }
+    ],
+    checkins: [
+      { name: '加拉塔塔顶', desc: '俯瞰伊斯坦布尔全景', color: 'from-amber-400 to-orange-500' },
+      { name: '巴拉特彩色街', desc: '粉蓝黄彩色老屋', color: 'from-pink-400 to-rose-500' },
+      { name: '地下水宫殿', desc: '336根柱子倒影水中', color: 'from-teal-400 to-cyan-500' },
+      { name: '博斯普鲁斯日落', desc: '欧亚海峡金色日落', color: 'from-orange-400 to-red-500' }
+    ]
+  },
+
+  // ==================== 9. 巴塞罗那 ====================
+  barcelona: {
+    name: '巴塞罗那',
+    nameEn: 'Barcelona',
+    country: '西班牙',
+    flag: '🇪🇸',
+    currency: '欧元 (EUR)',
+    exchangeRate: '1 CNY ≈ 0.13 EUR',
+    bestSeason: '春季（4-6月）、秋季（9-10月）',
+    avgTemp: '约18°C',
+    days: 3,
+    mapCenter: { x: 380, y: 250 },
+    spots: {
+      sagrada: { name: '圣家堂', x: 480, y: 280, type: 'attraction', icon: '\uf3c5', img: '', scene: '高迪圣殿', desc: '高迪毕生心血之作，未完工的世界文化遗产，彩色玻璃透出的光影如置身森林，震撼灵魂。' },
+      parkguell: { name: '古埃尔公园', x: 420, y: 200, type: 'checkin', icon: '\uf030', img: '', scene: '马赛克仙境', desc: '高迪设计的童话公园，彩色马赛克长椅、糖果屋、大蜥蜴雕塑，俯瞰巴塞罗那市区与大海。' },
+      casabatllo: { name: '巴特略之家', x: 350, y: 180, type: 'attraction', icon: '\uf3c5', img: '', scene: '龙骨外立面', desc: '高迪"自然主义"杰作，波浪形外立面如龙骨，彩色陶瓷拼贴，内部天井光线下如海底世界。' },
+      boqueria: { name: '波盖利亚市场', x: 380, y: 250, type: 'food', icon: '\uf2e7', img: '', scene: '百年美食市场', desc: '欧洲最美食品市场，色彩缤纷的水果摊、火腿柱、海鲜台，鲜榨果汁与Tapas一站搞定。' },
+      gothicquarter: { name: '哥特区', x: 340, y: 280, type: 'attraction', icon: '\uf3c5', img: '', scene: '中世纪迷宫', desc: '巴塞罗那最古老的街区，哥特式大教堂、狭窄石板巷、隐秘广场，中世纪时光凝固于此。' },
+      campnou: { name: '诺坎普球场', x: 250, y: 350, type: 'attraction', icon: '\uf1e3', img: '', scene: '足球圣殿', desc: '欧洲最大足球场，巴萨主场，博物馆展示百年荣耀，球场之旅感受足球狂热。' },
+      casamila: { name: '米拉之家', x: 340, y: 170, type: 'attraction', icon: '\uf3c5', img: '', scene: '采石场 facade', desc: '高迪最后的世俗建筑杰作，波浪形石材外立面如采石场，屋顶烟囱群如外星战士雕塑。' },
+      magicfountain: { name: '魔幻喷泉', x: 300, y: 380, type: 'checkin', icon: '\uf030', img: '', scene: '彩色水舞秀', desc: '蒙锥克山脚下的魔幻喷泉，夜晚水柱随音乐与灯光变幻，色彩缤纷壮观。' },
+      barceloneta: { name: '巴塞洛内塔海滩', x: 500, y: 400, type: 'checkin', icon: '\uf030', img: '', scene: '地中海海滩', desc: '巴塞罗那最著名的海滩，金色沙滩配地中海蓝，W酒店为背景，日光浴与海鲜饭完美组合。' },
+      tibidabo: { name: '蒂比达波山', x: 200, y: 150, type: 'checkin', icon: '\uf030', img: '', scene: '山顶圣心教堂', desc: '巴塞罗那最高峰，山顶圣心教堂俯瞰全城与地中海，百年游乐场充满复古浪漫。' }
+    },
+    itinerary: {
+      1: [
+        { time: '09:00', spot: '圣家堂', duration: '2.5小时', transport: '地铁L2/L5', from: '酒店', dist: '3km', cost: '€26', detail: '高迪未完工杰作', tags: ['必去','世界遗产'] },
+        { time: '12:00', spot: '米拉之家', duration: '1.5小时', transport: '步行', from: '圣家堂', dist: '800m', cost: '€25', detail: '波浪形外立面屋顶', tags: ['高迪','建筑'] },
+        { time: '14:00', spot: '巴特略之家', duration: '1.5小时', transport: '步行', from: '米拉之家', dist: '500m', cost: '€35', detail: '龙骨彩色陶瓷', tags: ['高迪','出片'] },
+        { time: '17:00', spot: '波盖利亚市场', duration: '1.5小时', transport: '步行', from: '巴特略之家', dist: '1km', cost: '免费', detail: '欧洲最美食品市场', tags: ['美食','逛吃'] }
+      ],
+      2: [
+        { time: '09:00', spot: '古埃尔公园', duration: '2小时', transport: '地铁L3', from: '酒店', dist: '5km', cost: '€10', detail: '马赛克长椅与大蜥蜴', tags: ['高迪','出片'] },
+        { time: '12:00', spot: '蒂比达波山', duration: '2小时', transport: '缆车', from: '古埃尔公园', dist: '5km', cost: '€15', detail: '山顶教堂俯瞰全城', tags: ['全景','浪漫'] },
+        { time: '15:00', spot: '哥特区', duration: '2.5小时', transport: '地铁', from: '蒂比达波', dist: '8km', cost: '免费', detail: '中世纪老城漫步', tags: ['老城','文化'] },
+        { time: '19:00', spot: '魔幻喷泉', duration: '1小时', transport: '步行', from: '哥特区', dist: '1km', cost: '免费', detail: '彩色水舞灯光秀', tags: ['夜景','免费'] }
+      ],
+      3: [
+        { time: '09:30', spot: '诺坎普球场', duration: '2小时', transport: '地铁L3', from: '酒店', dist: '6km', cost: '€28', detail: '巴萨主场博物馆之旅', tags: ['足球','必去'] },
+        { time: '12:30', spot: '巴塞洛内塔海滩', duration: '3小时', transport: '地铁L4', from: '诺坎普', dist: '8km', cost: '免费', detail: '地中海海滩日光浴', tags: ['海滩','休闲'] }
+      ]
+    },
+    hotels: [
+      { name: 'W Barcelona', price: '€250-400/晚', rating: 8.8, tags: ['帆船造型','海景'], image: '⛵', source: 'xhs' },
+      { name: 'Hotel Arts Barcelona', price: '€200-350/晚', rating: 9.0, tags: ['海滨','现代艺术'], image: '🎨', source: 'dy' },
+      { name: 'Casa Gracia Boutique Hostel', price: '€30-60/晚', rating: 8.6, tags: ['高迪区','性价比'], image: '🏠', source: 'xhs' }
+    ],
+    foods: [
+      { name: 'Tapas小食', shop: 'El Nacional', price: '€15-25', tags: ['必吃','西班牙经典'], emoji: '🍷', source: 'dy' },
+      { name: '海鲜饭 (Paella)', shop: 'La Paella', price: '€18-25', tags: ['必吃','海鲜'], emoji: '🥘', source: 'xhs' },
+      { name: '西班牙火腿', shop: 'Jamón Experience', price: '€12-20', tags: ['必吃','伊比利亚'], emoji: '🍖', source: 'dy' },
+      { name: '吉拿棒 (Churros)', shop: 'Granja M. Viader', price: '€5-8', tags: ['甜品','早餐'], emoji: '🍩', source: 'xhs' },
+      { name: 'Sangria水果酒', shop: 'Can Paixano', price: '€3-5', tags: ['必喝','平价'], emoji: '🍹', source: 'dy' }
+    ],
+    checkins: [
+      { name: '圣家堂内部', desc: '彩色玻璃光影森林', color: 'from-amber-400 to-yellow-500' },
+      { name: '古埃尔公园马赛克', desc: '彩色蜥蜴与全景', color: 'from-emerald-400 to-green-500' },
+      { name: '巴特略之夜', desc: '外立面灯光龙骨', color: 'from-violet-400 to-purple-500' },
+      { name: '巴塞洛内塔日落', desc: 'W酒店与金色海滩', color: 'from-sky-400 to-blue-500' }
+    ]
+  }
+};
+
+</script>
+<script>
+// ==================== 数据定义 ====================
+let currentCity = 'xiamen';
+let tripData = cityDatabase[currentCity];
+
+let currentDay = 1;
+let mapScale = 1;
+let mapTx = 0, mapTy = 0;
+let isDragging = false;
+let dragStartX = 0, dragStartY = 0;
+let dragStartTx = 0, dragStartTy = 0;
+
+// 缩放层级定义：0=概览, 1=区域, 2=街道
+const ZOOM_LEVELS = [1, 2.5, 4.5];
+let currentZoomLevel = 0;
+
+// ==================== 初始化 ====================
+function init() {
+  renderCityGrid();
+  renderAICityGrid();
+  updateCityInfo();
+  renderDayTabs(currentDay);
+  renderTimeline(currentDay);
+  renderMap(currentDay);
+  renderBuildings();
+  renderHotels();
+  renderFoods();
+  renderCheckins();
+  renderTransport(currentDay);
+  initMapInteraction();
+}
+
+// ==================== 城市选择器 ====================
+function renderCityGrid() {
+  const grid = document.getElementById('cityGrid');
+  grid.innerHTML = Object.entries(cityDatabase).map(([key, city]) => `
+    <div class="city-card rounded-xl p-3 border-2 border-gray-100 cursor-pointer ${key === currentCity ? 'active-city' : ''}" onclick="switchCity('${key}')">
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-2xl">${city.flag}</span>
+        <div>
+          <div class="font-bold text-sm">${city.name}</div>
+          <div class="text-xs text-gray-400">${city.country}</div>
+        </div>
+      </div>
+      <div class="text-xs text-gray-500">${city.bestSeason}</div>
+    </div>
+  `).join('');
+}
+
+function toggleCityDropdown() {
+  document.getElementById('cityDropdown').classList.toggle('hidden-dropdown');
+}
+
+function switchCity(key) {
+  currentCity = key;
+  tripData = cityDatabase[key];
+  currentDay = 1;
+  mapScale = 1; mapTx = 0; mapTy = 0;
+  currentZoomLevel = 0;
+  document.getElementById('cityDropdown').classList.add('hidden-dropdown');
+  updateCityInfo();
+  renderCityGrid();
+  renderDayTabs(currentDay);
+  renderTimeline(currentDay);
+  renderMap(currentDay);
+  renderBuildings();
+  renderHotels();
+  renderFoods();
+  renderCheckins();
+  renderTransport(currentDay);
+  resetMap();
+}
+
+function updateCityInfo() {
+  document.getElementById('currentCityFlag').textContent = tripData.flag;
+  document.getElementById('currentCityName').textContent = tripData.name;
+  document.getElementById('sidebarTitle').textContent = `${tripData.name} ${tripData.days}天${tripData.days - 1}晚`;
+  document.getElementById('sidebarDesc').textContent = `${tripData.bestSeason} · 平均气温${tripData.avgTemp}`;
+}
+
+// 点击外部关闭城市下拉
+document.addEventListener('click', (e) => {
+  const dropdown = document.getElementById('cityDropdown');
+  if (!e.target.closest('.relative') && !dropdown.classList.contains('hidden-dropdown')) {
+    dropdown.classList.add('hidden-dropdown');
+  }
+});
+
+// ==================== 切换日期 ====================
+function switchDay(day) {
+  currentDay = day;
+  renderDayTabs(day);
+  renderTimeline(day);
+  renderMap(day);
+  renderTransport(day);
+}
+
+// ==================== 渲染日期标签（动态，带删除按钮和添加功能） ====================
+function renderDayTabs(activeDay) {
+  const container = document.getElementById('dayTabsContainer');
+  const cnNums = ['一','二','三','四','五','六','七','八','九','十'];
+  const dayLabels = cnNums.map(n => `第${n}天`);
+  const today = new Date();
+  const dayDates = [];
+  for (let i = 0; i < 10; i++) {
+    const d = new Date(today);
+    d.setDate(d.getDate() + i);
+    dayDates.push(`${d.getMonth() + 1}月${d.getDate()}日`);
+  }
+  let html = '';
+  
+  for (let day = 1; day <= tripData.days; day++) {
+    const isActive = day === activeDay;
+    const items = tripData.itinerary[day] || [];
+    
+    html += `
+      <div class="day-tab ${isActive ? 'active' : ''} rounded-xl p-3 cursor-pointer border ${isActive ? 'border-transparent' : 'border-gray-200 hover:border-primary'} transition" onclick="switchDay(${day})">
+        <div class="flex items-center justify-between mb-2">
+          <span class="font-bold">${dayLabels[day-1]}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs ${isActive ? 'opacity-70' : 'text-gray-400'}">${dayDates[day-1]}</span>
+            <button class="text-xs ${isActive ? 'text-white/80 hover:text-white' : 'text-gray-400 hover:text-primary'} px-1.5 py-0.5 rounded transition flex items-center gap-1" onclick="event.stopPropagation(); openDayEditor(${day})" title="编辑这一天行程">
+              <i class="fas fa-pen-to-square" style="font-size:10px;"></i>编辑
+            </button>
+          </div>
+        </div>
+        <div class="flex gap-1.5 flex-wrap" id="chips-${day}" onclick="event.stopPropagation()">
+          ${items.map((item, idx) => renderSpotChip(item.spot, day, isActive, idx)).join('')}
+          <span class="spot-chip adding text-xs ${isActive ? 'bg-white/20 text-white' : 'bg-primary/10 text-primary'} px-2 py-1 rounded-full border border-dashed ${isActive ? 'border-white/40' : 'border-primary/30'} cursor-pointer hover:bg-primary/20" onclick="event.stopPropagation(); toggleAddSpotPanel(${day})">
+            <i class="fas fa-plus" style="font-size:9px;"></i> 添加
+          </span>
+        </div>
+        <!-- 添加目的地面板 -->
+        <div class="add-spot-panel mt-2" id="addPanel-${day}">
+          <div class="bg-white/90 rounded-lg p-2 space-y-1 max-h-32 overflow-y-auto scrollbar-hide">
+            ${getAvailableSpots(day).map(s => `
+              <div class="add-spot-option flex items-center justify-between text-xs px-2 py-1.5 rounded hover:bg-gray-100" onclick="event.stopPropagation(); addSpotToDay(${day}, '${s.name}')">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full" style="background:${s.type === 'checkin' ? '#FF6B6B' : s.type === 'food' ? '#4ECDC4' : '#667eea'}"></span>
+                  ${s.name}
+                </span>
+                <span class="text-gray-400 text-[10px]">${s.scene || ''}</span>
+              </div>
+            `).join('')}
+            <div class="flex gap-1 pt-1 border-t border-gray-100">
+              <input type="text" class="flex-1 text-xs px-2 py-1 border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-primary" placeholder="自定义目的地..." id="customInput-${day}" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomSpot(${day},this.value);this.value='';}">
+              <button class="text-xs bg-primary text-white px-2 py-1 rounded hover:bg-red-500 transition" onclick="event.stopPropagation(); const inp=document.getElementById('customInput-${day}'); addCustomSpot(${day}, inp.value); inp.value='';">添加</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  container.innerHTML = html;
+}
+
+// 渲染单个目的地标签（带删除按钮）
+function renderSpotChip(spotName, day, isActive, idx) {
+  const chipClass = isActive ? 'bg-white/30 text-white' : 'bg-gray-100 text-gray-600';
+  const removeClass = isActive ? 'bg-white/30' : 'bg-gray-300 text-gray-500';
+  return `
+    <span class="spot-chip text-xs ${chipClass} px-2 py-1 rounded-full" data-spot="${spotName}" data-day="${day}">
+      ${spotName}
+      <span class="chip-remove ${removeClass}" onclick="event.stopPropagation(); removeSpot(${day}, '${spotName}', this.parentElement)">
+        <i class="fas fa-minus"></i>
+      </span>
+    </span>
+  `;
+}
+
+// 获取可添加的景点（未在当天的）
+function getAvailableSpots(day) {
+  const daySpotNames = (tripData.itinerary[day] || []).map(i => i.spot);
+  return Object.values(tripData.spots).filter(s => !daySpotNames.includes(s.name));
+}
+
+// 切换添加面板
+function toggleAddSpotPanel(day) {
+  const panel = document.getElementById(`addPanel-${day}`);
+  if (panel) {
+    panel.classList.toggle('open');
+    // 关闭其他面板
+    for (let d = 1; d <= tripData.days; d++) {
+      if (d !== day) {
+        const other = document.getElementById(`addPanel-${d}`);
+        if (other) other.classList.remove('open');
+      }
+    }
+  }
+}
+
+// 删除目的地
+function removeSpot(day, spotName, chipEl) {
+  // 添加退场动画
+  if (chipEl) {
+    chipEl.classList.add('removing');
+    setTimeout(() => {
+      tripData.itinerary[day] = tripData.itinerary[day].filter(i => i.spot !== spotName);
+      refreshAll(day);
+    }, 280);
+  } else {
+    tripData.itinerary[day] = tripData.itinerary[day].filter(i => i.spot !== spotName);
+    refreshAll(day);
+  }
+}
+
+// 添加已有景点到某天
+function addSpotToDay(day, spotName) {
+  const spot = Object.values(tripData.spots).find(s => s.name === spotName);
+  if (!spot) return;
+  const dayItems = tripData.itinerary[day] || [];
+  if (dayItems.some(i => i.spot === spotName)) return;
+  
+  // 根据已有景点生成默认行程项
+  const lastItem = dayItems[dayItems.length - 1];
+  const newItem = {
+    time: lastItem ? incrementTime(lastItem.time, lastItem.duration) : '10:00',
+    spot: spotName,
+    duration: '2小时',
+    transport: '公交',
+    from: lastItem ? lastItem.spot : '酒店',
+    dist: '2km',
+    cost: '免费',
+    detail: spot.desc ? spot.desc.split('。')[0] : '新添加的目的地',
+    tags: [spot.scene || '推荐']
+  };
+  tripData.itinerary[day].push(newItem);
+  
+  // 关闭面板
+  const panel = document.getElementById(`addPanel-${day}`);
+  if (panel) panel.classList.remove('open');
+  
+  refreshAll(day);
+}
+
+// 添加自定义目的地
+function addCustomSpot(day, name) {
+  name = name.trim();
+  if (!name) return;
+  const dayItems = tripData.itinerary[day] || [];
+  if (dayItems.some(i => i.spot === name)) return;
+  
+  // 检查是否已有该景点定义
+  let spotKey = Object.keys(tripData.spots).find(k => tripData.spots[k].name === name);
+  if (!spotKey) {
+    // 创建新景点，随机分配地图坐标（在陆地范围内）
+    spotKey = 'custom_' + Date.now();
+    const customIcons = ['\uf3c5', '\uf1bb', '\uf030', '\uf2e7', '\uf0f2'];
+    tripData.spots[spotKey] = {
+      name: name,
+      x: 200 + Math.random() * 400,
+      y: 150 + Math.random() * 250,
+      type: 'attraction',
+      icon: customIcons[Math.floor(Math.random() * customIcons.length)],
+      img: '',
+      scene: '自定义目的地',
+      desc: '用户添加的想去目的地，期待你的探索！'
+    };
+  }
+  
+  const spot = tripData.spots[spotKey];
+  const lastItem = dayItems[dayItems.length - 1];
+  const newItem = {
+    time: lastItem ? incrementTime(lastItem.time, lastItem.duration) : '10:00',
+    spot: name,
+    duration: '2小时',
+    transport: '公交',
+    from: lastItem ? lastItem.spot : '酒店',
+    dist: '2km',
+    cost: '免费',
+    detail: spot.desc ? spot.desc.split('。')[0] : '新添加的目的地',
+    tags: ['想去']
+  };
+  tripData.itinerary[day].push(newItem);
+  
+  // 关闭面板
+  const panel = document.getElementById(`addPanel-${day}`);
+  if (panel) panel.classList.remove('open');
+  
+  refreshAll(day);
+}
+
+// 时间递增辅助
+function incrementTime(time, duration) {
+  const hours = parseInt(duration) || 1;
+  const [h, m] = time.split(':').map(Number);
+  let newH = h + hours + 1; // 额外1小时交通
+  if (newH >= 20) newH = 19;
+  return `${String(newH).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+}
+
+// 统一刷新
+function refreshAll(day) {
+  renderDayTabs(day);
+  renderTimeline(day);
+  renderMap(day);
+  renderTransport(day);
+}
+function renderTimeline(day) {
+  const container = document.getElementById('timelineContent');
+  const items = tripData.itinerary[day];
+  container.innerHTML = '<div class="timeline-line"></div>';
+  
+  items.forEach((item, idx) => {
+    const el = document.createElement('div');
+    el.className = 'relative mb-5 fade-in';
+    el.style.animationDelay = `${idx * 0.1}s`;
+    el.innerHTML = `
+      <div class="absolute -left-8 top-1 w-4 h-4 rounded-full bg-primary border-2 border-white shadow"></div>
+      <div class="bg-gray-50 rounded-xl p-3 hover:bg-gray-100 transition cursor-pointer" onclick="highlightSpot('${item.spot}')">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold text-gray-900">${item.spot}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-primary font-medium">${item.time}</span>
+            <button class="w-6 h-6 rounded-md text-gray-300 hover:text-primary hover:bg-primary/10 transition flex items-center justify-center" onclick="event.stopPropagation(); openDayEditor(currentDay)" title="编辑行程">
+              <i class="fas fa-pen-to-square" style="font-size:10px;"></i>
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-gray-500 mb-2">
+          <span><i class="far fa-clock mr-1"></i>${item.duration}</span>
+          <span><i class="fas fa-walking mr-1"></i>${item.dist}</span>
+          <span><i class="fas fa-yen-sign mr-1"></i>${item.cost}</span>
+        </div>
+        <p class="text-xs text-gray-600 mb-2">${item.detail}</p>
+        <div class="flex gap-1 flex-wrap">
+          ${item.tags.map(t => `<span class="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">${t}</span>`).join('')}
+        </div>
+      </div>
+    `;
+    container.appendChild(el);
+  });
+}
+
+// ==================== 渲染地图背景（根据城市动态生成） ====================
+function renderMapBackground() {
+  const bg = document.getElementById('mapBackground');
+  if (!bg) return;
+  const cfg = cityMapConfig[currentCity];
+  if (!cfg) return;
+
+  let html = '';
+  // 海洋背景
+  html += `<rect width="800" height="500" fill="${cfg.seaColor}"/>`;
+  // 海洋纹理波浪
+  const waveColor = cfg.seaColor === '#E3F2FD' ? '#90CAF9' :
+                     cfg.seaColor === '#E0F7FA' ? '#80DEEA' :
+                     cfg.seaColor === '#B3E5FC' ? '#4FC3F7' :
+                     cfg.seaColor === '#B2EBF2' ? '#80CBC4' :
+                     cfg.seaColor === '#E8EAF6' ? '#9FA8DA' : '#B0BEC5';
+  html += `<g opacity="0.25">
+    <path d="M 0 80 Q 100 70 200 80 T 400 80 T 600 80 T 800 80" fill="none" stroke="${waveColor}" stroke-width="1"/>
+    <path d="M 0 180 Q 100 170 200 180 T 400 180 T 600 180 T 800 180" fill="none" stroke="${waveColor}" stroke-width="1"/>
+    <path d="M 0 420 Q 100 410 200 420 T 400 420 T 600 420 T 800 420" fill="none" stroke="${waveColor}" stroke-width="1"/>
+  </g>`;
+
+  // 主陆地轮廓
+  html += `<path d="${cfg.landPath}" fill="${cfg.landColor}" stroke="${cfg.landStroke}" stroke-width="2"/>`;
+
+  // 额外陆块（多板块支持）
+  if (cfg.extraLand) {
+    cfg.extraLand.forEach(el => {
+      html += `<path d="${el.d}" fill="${el.fill || cfg.landColor}" stroke="${el.stroke || cfg.landStroke}" stroke-width="${el.sw || 2}"/>`;
+    });
+  }
+
+  // 绿地/山丘
+  if (cfg.parks) {
+    cfg.parks.forEach(p => {
+      html += `<circle cx="${p.cx}" cy="${p.cy}" r="${p.r}" fill="${p.fill || cfg.landStroke}" opacity="${p.op || 0.3}"/>`;
+      if (p.label) {
+        html += `<text x="${p.cx}" y="${p.cy + 4}" text-anchor="middle" font-size="8" fill="${cfg.landStroke}" opacity="0.6" font-weight="bold">${p.label}</text>`;
+      }
+    });
+  }
+
+  // 岛屿/河流/海峡
+  cfg.islands.forEach(island => {
+    if (island.type === 'ellipse') {
+      html += `<ellipse cx="${island.cx}" cy="${island.cy}" rx="${island.rx}" ry="${island.ry}" fill="${island.fill}" stroke="${island.stroke}" stroke-width="${island.sw || 2}"/>`;
+      if (island.label) {
+        html += `<text x="${island.cx}" y="${island.labelY}" text-anchor="middle" font-size="11" fill="${island.labelColor}" font-weight="bold">${island.label}</text>`;
+      }
+    } else if (island.type === 'path') {
+      const op = island.sw > 5 ? 0.85 : 0.7;
+      html += `<path d="${island.d}" fill="${island.fill || 'none'}" stroke="${island.stroke}" stroke-width="${island.sw || 3}" opacity="${op}"/>`;
+      if (island.label) {
+        const mid = island.d.match(/M\s+(\d+)\s+(\d+)/);
+        if (mid) {
+          html += `<text x="${parseInt(mid[1]) + 30}" y="${parseInt(mid[2]) + 10}" font-size="9" fill="${island.labelColor}" opacity="0.8" font-style="italic">${island.label}</text>`;
+        }
+      }
+    }
+  });
+
+  // 城市名称水印
+  const city = tripData;
+  html += `<text x="400" y="30" text-anchor="middle" font-size="22" fill="${cfg.landStroke}" font-weight="bold" opacity="0.12">${city.name.toUpperCase()}</text>`;
+  if (city.nameEn) {
+    html += `<text x="400" y="490" text-anchor="middle" font-size="14" fill="${cfg.landStroke}" font-weight="bold" opacity="0.1">${city.nameEn.toUpperCase()}</text>`;
+  }
+
+  bg.innerHTML = html;
+
+  // 同时渲染街道层
+  const streetLayer = document.getElementById('streetLayer');
+  let streetHtml = '';
+  cfg.streets.forEach(s => {
+    const color = s.color || '#fff';
+    const dash = s.dash ? `stroke-dasharray="${s.dash}"` : '';
+    streetHtml += `<path d="${s.d}" stroke="${color}" stroke-width="${s.w}" opacity="${s.op}" ${dash} fill="none"/>`;
+  });
+  // 楼房方块容器
+  streetHtml += `<g id="buildings"></g>`;
+  // 街道名称
+  cfg.streetNames.forEach(sn => {
+    const rot = sn.rotate !== 0 ? `transform="rotate(${sn.rotate} ${sn.x} ${sn.y})"` : '';
+    streetHtml += `<text x="${sn.x}" y="${sn.y}" text-anchor="middle" font-size="9" fill="#666" opacity="0.7" ${rot}>${sn.text}</text>`;
+  });
+  streetLayer.innerHTML = streetHtml;
+}
+
+// ==================== 渲染地图标记（所有目的地标签） ====================
+function renderMap(day) {
+  renderMapBackground();
+  
+  const markers = document.getElementById('mapMarkers');
+  const routeLine = document.getElementById('routeLine');
+  const items = tripData.itinerary[day];
+  
+  markers.innerHTML = '';
+  
+  // 收集当日景点坐标
+  const points = [];
+  items.forEach(item => {
+    const spot = Object.values(tripData.spots).find(s => s.name === item.spot);
+    if (spot) points.push(spot);
+  });
+  
+  // 绘制路线
+  if (points.length > 1) {
+    const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+    routeLine.setAttribute('d', d);
+  } else {
+    routeLine.setAttribute('d', '');
+  }
+  
+  // 为所有目的地添加标签（不仅当日，而是全部景点都有标签）
+  const allSpots = Object.values(tripData.spots);
+  const daySpotNames = items.map(i => i.spot);
+  
+  allSpots.forEach(spot => {
+    const isToday = daySpotNames.includes(spot.name);
+    const idx = points.findIndex(p => p.name === spot.name);
+    const color = spot.type === 'checkin' ? '#FF6B6B' : spot.type === 'food' ? '#4ECDC4' : '#667eea';
+    const opacity = isToday ? 1 : 0.45;
+    
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'map-tag');
+    g.setAttribute('opacity', opacity);
+    g.setAttribute('onclick', `showSpotDetail('${spot.name}')`);
+    
+    g.innerHTML = `
+      ${isToday ? `<circle cx="${spot.x}" cy="${spot.y}" r="18" fill="${color}" opacity="0.2" pointer-events="none">
+        <animate attributeName="r" values="18;22;18" dur="2s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.2;0.1;0.2" dur="2s" repeatCount="indefinite"/>
+      </circle>` : ''}
+      <circle class="tag-circle" cx="${spot.x}" cy="${spot.y}" r="${isToday ? 10 : 7}" fill="${color}" stroke="white" stroke-width="2"/>
+      <text x="${spot.x}" y="${spot.y + 4}" text-anchor="middle" font-size="9" fill="white" font-family="Font Awesome 6 Free" font-weight="900" pointer-events="none">${spot.icon}</text>
+      <rect class="label" x="${spot.x - 28}" y="${spot.y + 14}" width="56" height="16" rx="8" fill="white" opacity="0.9" pointer-events="none"/>
+      <text class="label" x="${spot.x}" y="${spot.y + 25}" text-anchor="middle" font-size="9" fill="#333" font-weight="bold" pointer-events="none">${spot.name}</text>
+      ${idx === 0 ? `<text x="${spot.x}" y="${spot.y - 14}" text-anchor="middle" font-size="9" fill="#FF6B6B" font-weight="bold" pointer-events="none">起点</text>` : ''}
+      ${idx === points.length - 1 && idx > 0 ? `<text x="${spot.x}" y="${spot.y - 14}" text-anchor="middle" font-size="9" fill="#4ECDC4" font-weight="bold" pointer-events="none">终点</text>` : ''}
+    `;
+    markers.appendChild(g);
+  });
+}
+
+// ==================== 渲染楼房方块（街道实景） ====================
+function renderBuildings() {
+  const buildings = document.getElementById('buildings');
+  if (!buildings) return;
+  const colors = ['#E8EAF6', '#FFECB3', '#FFCDD2', '#C8E6C9', '#B3E5FC', '#F0F4C3', '#D1C4E9', '#FFCCBC'];
+  let html = '';
+  // 在陆地范围内随机生成楼房方块
+  const blocks = [
+    {x:160,y:210,w:22,h:18},{x:190,y:215,w:18,h:20},{x:330,y:270,w:24,h:16},{x:360,y:275,w:20,h:22},
+    {x:400,y:275,w:26,h:18},{x:435,y:270,w:18,h:24},{x:470,y:275,w:22,h:16},{x:500,y:270,w:20,h:20},
+    {x:165,y:320,w:20,h:18},{x:195,y:325,w:24,h:16},{x:340,y:320,w:22,h:20},{x:370,y:325,w:18,h:18},
+    {x:480,y:320,w:24,h:16},{x:510,y:325,w:20,h:22},{x:540,y:320,w:18,h:18},{x:180,y:350,w:22,h:16},
+    {x:350,y:350,w:20,h:20},{x:500,y:350,w:24,h:18},{x:530,y:355,w:18,h:16},{x:250,y:240,w:20,h:18},
+    {x:280,y:245,w:24,h:16},{x:550,y:270,w:20,h:22},{x:580,y:275,w:18,h:18},{x:610,y:270,w:22,h:20},
+    {x:180,y:150,w:18,h:16},{x:165,y:165,w:16,h:18},{x:215,y:155,w:18,h:16},{x:225,y:170,w:16,h:14}
+  ];
+  blocks.forEach((b, i) => {
+    const c = colors[i % colors.length];
+    html += `<rect class="building-block" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${c}" stroke="#BDBDBD" stroke-width="0.5" rx="2"/>`;
+    // 楼房窗户细节
+    if (b.w > 18) {
+      html += `<rect x="${b.x+3}" y="${b.y+3}" width="3" height="3" fill="#90CAF9" opacity="0.6"/>`;
+      html += `<rect x="${b.x+9}" y="${b.y+3}" width="3" height="3" fill="#90CAF9" opacity="0.6"/>`;
+      html += `<rect x="${b.x+3}" y="${b.y+8}" width="3" height="3" fill="#90CAF9" opacity="0.4"/>`;
+    }
+  });
+  buildings.innerHTML = html;
+}
+
+// ==================== 渲染住宿 ====================
+function renderHotels() {
+  const container = document.getElementById('hotelList');
+  container.innerHTML = tripData.hotels.map(h => `
+    <div class="card-hover bg-gray-50 rounded-xl p-3 cursor-pointer">
+      <div class="flex items-start gap-3">
+        <div class="w-12 h-12 bg-white rounded-lg flex items-center justify-center text-2xl shadow-sm">${h.image}</div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between">
+            <h4 class="font-medium text-sm truncate">${h.name}</h4>
+            <span class="text-xs px-1.5 py-0.5 rounded ${h.source === 'xhs' ? 'source-tag-xhs' : 'source-tag-dy'}">${h.source === 'xhs' ? '小红书' : '抖音'}</span>
+          </div>
+          <div class="flex items-center gap-1 mt-1">
+            <span class="text-yellow-400 text-xs"><i class="fas fa-star"></i> ${h.rating}</span>
+            <span class="text-primary font-bold text-sm">${h.price}</span>
+            <span class="text-xs text-gray-400">/晚</span>
+          </div>
+          <div class="flex gap-1 mt-1">
+            ${h.tags.map(t => `<span class="text-xs bg-white text-gray-600 px-1.5 py-0.5 rounded">${t}</span>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ==================== 渲染美食 ====================
+function renderFoods() {
+  const container = document.getElementById('foodList');
+  container.innerHTML = tripData.foods.map(f => `
+    <div class="card-hover bg-gray-50 rounded-xl p-3 cursor-pointer flex items-center gap-3">
+      <div class="w-10 h-10 bg-white rounded-full flex items-center justify-center text-xl shadow-sm">${f.emoji}</div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between">
+          <h4 class="font-medium text-sm">${f.name}</h4>
+          <span class="text-primary font-bold text-sm">${f.price}</span>
+        </div>
+        <p class="text-xs text-gray-500 mt-0.5">${f.shop}</p>
+        <div class="flex gap-1 mt-1">
+          ${f.tags.map(t => `<span class="text-xs bg-green-100 text-green-600 px-1.5 py-0.5 rounded-full">${t}</span>`).join('')}
+          <span class="text-xs px-1.5 py-0.5 rounded-full ${f.source === 'xhs' ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'}">${f.source === 'xhs' ? '小红书' : '抖音'}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ==================== 渲染打卡地 ====================
+function renderCheckins() {
+  const container = document.getElementById('checkinList');
+  container.innerHTML = tripData.checkins.map(c => `
+    <div class="card-hover rounded-xl p-3 text-white bg-gradient-to-br ${c.color} cursor-pointer">
+      <div class="text-lg font-bold">${c.name}</div>
+      <div class="text-xs opacity-90 mt-1">${c.desc}</div>
+      <div class="mt-2 flex items-center gap-1 text-xs opacity-80">
+        <i class="fas fa-camera"></i> 出片率 98%
+      </div>
+    </div>
+  `).join('');
+}
+
+// ==================== 渲染交通信息 ====================
+function renderTransport(day) {
+  const container = document.getElementById('transportBar');
+  const items = tripData.itinerary[day];
+  
+  let totalDist = 0;
+  let totalCost = 0;
+  items.forEach(item => {
+    const distVal = parseFloat(item.dist);
+    if (!isNaN(distVal)) {
+      totalDist += item.dist.includes('km') ? distVal : distVal / 1000;
+    }
+    const costVal = parseFloat(item.cost);
+    if (!isNaN(costVal)) totalCost += costVal;
+  });
+  
+  container.innerHTML = `
+    <div class="flex items-center gap-2">
+      <div class="transport-icon bg-blue-100 text-blue-600"><i class="fas fa-route text-xs"></i></div>
+      <div>
+        <div class="text-xs text-gray-500">今日路程</div>
+        <div class="font-bold text-sm">${totalDist}km</div>
+      </div>
+    </div>
+    <div class="w-px h-8 bg-gray-200"></div>
+    <div class="flex items-center gap-2">
+      <div class="transport-icon bg-green-100 text-green-600"><i class="fas fa-clock text-xs"></i></div>
+      <div>
+        <div class="text-xs text-gray-500">游玩时长</div>
+        <div class="font-bold text-sm">${items.reduce((a,b) => a + parseInt(b.duration), 0)}小时</div>
+      </div>
+    </div>
+    <div class="w-px h-8 bg-gray-200"></div>
+    <div class="flex items-center gap-2">
+      <div class="transport-icon bg-purple-100 text-purple-600"><i class="fas fa-coins text-xs"></i></div>
+      <div>
+        <div class="text-xs text-gray-500">预计花费</div>
+        <div class="font-bold text-sm">¥${totalCost}</div>
+      </div>
+    </div>
+    <div class="w-px h-8 bg-gray-200"></div>
+    <div class="flex items-center gap-2">
+      <div class="transport-icon bg-orange-100 text-orange-600"><i class="fas fa-lightbulb text-xs"></i></div>
+      <div>
+        <div class="text-xs text-gray-500">推荐出行</div>
+        <div class="font-bold text-sm">${day === 1 ? '轮渡+步行' : day === 2 ? '公交+步行' : '单车+地铁'}</div>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== 地图交互：缩放、拖拽、滚轮 ====================
+function initMapInteraction() {
+  const wrapper = document.getElementById('mapWrapper');
+  const world = document.getElementById('mapWorld');
+  
+  // 滚轮缩放
+  wrapper.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const rect = wrapper.getBoundingClientRect();
+    // 以鼠标位置为中心缩放
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    zoomAtPoint(factor, mx, my);
+  }, { passive: false });
+  
+  // 拖拽平移
+  wrapper.addEventListener('mousedown', (e) => {
+    // 点击标签时不触发拖拽
+    if (e.target.closest('.map-tag')) return;
+    isDragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartTx = mapTx;
+    dragStartTy = mapTy;
+    wrapper.classList.add('dragging');
+    world.classList.add('no-transition');
+  });
+  
+  document.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    mapTx = dragStartTx + (e.clientX - dragStartX);
+    mapTy = dragStartTy + (e.clientY - dragStartY);
+    applyMapTransform();
+  });
+  
+  document.addEventListener('mouseup', () => {
+    if (isDragging) {
+      isDragging = false;
+      wrapper.classList.remove('dragging');
+      world.classList.remove('no-transition');
+    }
+  });
+  
+  // 触摸支持
+  wrapper.addEventListener('touchstart', (e) => {
+    if (e.target.closest('.map-tag')) return;
+    if (e.touches.length === 1) {
+      isDragging = true;
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+      dragStartTx = mapTx;
+      dragStartTy = mapTy;
+      world.classList.add('no-transition');
+    }
+  }, { passive: true });
+  
+  wrapper.addEventListener('touchmove', (e) => {
+    if (!isDragging || e.touches.length !== 1) return;
+    mapTx = dragStartTx + (e.touches[0].clientX - dragStartX);
+    mapTy = dragStartTy + (e.touches[0].clientY - dragStartY);
+    applyMapTransform();
+  }, { passive: true });
+  
+  wrapper.addEventListener('touchend', () => {
+    isDragging = false;
+    world.classList.remove('no-transition');
+  });
+}
+
+function zoomAtPoint(factor, cx, cy) {
+  const newScale = Math.max(0.6, Math.min(7, mapScale * factor));
+  if (newScale === mapScale) return;
+  // 保持鼠标点在world中的位置不变
+  const wx = (cx - mapTx) / mapScale;
+  const wy = (cy - mapTy) / mapScale;
+  mapScale = newScale;
+  mapTx = cx - wx * mapScale;
+  mapTy = cy - wy * mapScale;
+  applyMapTransform();
+  updateZoomLevel();
+}
+
+function applyMapTransform() {
+  const world = document.getElementById('mapWorld');
+  world.style.transform = `translate(${mapTx}px, ${mapTy}px) scale(${mapScale})`;
+}
+
+function updateZoomLevel() {
+  // 根据缩放比例自动判定层级
+  let level = 0;
+  if (mapScale >= 3.5) level = 2;
+  else if (mapScale >= 2) level = 1;
+  else level = 0;
+  
+  if (level !== currentZoomLevel) {
+    currentZoomLevel = level;
+    document.querySelectorAll('.zoom-level-pill').forEach((pill, idx) => {
+      pill.classList.toggle('active', idx === level);
+    });
+    // 显示/隐藏街道实景层
+    const streetLayer = document.getElementById('streetLayer');
+    if (streetLayer) {
+      streetLayer.classList.toggle('visible', level >= 1);
+    }
+  }
+}
+
+function zoomMap(factor) {
+  const wrapper = document.getElementById('mapWrapper');
+  const rect = wrapper.getBoundingClientRect();
+  zoomAtPoint(factor, rect.width / 2, rect.height / 2);
+}
+
+function setZoomLevel(level) {
+  const targetScale = ZOOM_LEVELS[level];
+  const wrapper = document.getElementById('mapWrapper');
+  const rect = wrapper.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  // 居中到地图中心
+  const worldW = 800, worldH = 500;
+  mapScale = targetScale;
+  mapTx = cx - worldW / 2 * mapScale;
+  mapTy = cy - worldH / 2 * mapScale;
+  applyMapTransform();
+  currentZoomLevel = level;
+  document.querySelectorAll('.zoom-level-pill').forEach((pill, idx) => {
+    pill.classList.toggle('active', idx === level);
+  });
+  const streetLayer = document.getElementById('streetLayer');
+  if (streetLayer) {
+    streetLayer.classList.toggle('visible', level >= 1);
+  }
+}
+
+function resetMap() {
+  mapScale = 1;
+  mapTx = 0;
+  mapTy = 0;
+  applyMapTransform();
+  currentZoomLevel = 0;
+  document.querySelectorAll('.zoom-level-pill').forEach((pill, idx) => {
+    pill.classList.toggle('active', idx === 0);
+  });
+  const streetLayer = document.getElementById('streetLayer');
+  if (streetLayer) streetLayer.classList.remove('visible');
+}
+
+// ==================== 点击标签显示标志性美景 ====================
+function highlightSpot(name) {
+  showSpotDetail(name);
+}
+
+function showSpotDetail(name) {
+  const spot = Object.values(tripData.spots).find(s => s.name === name);
+  if (!spot) return;
+  
+  const modal = document.getElementById('spotModal');
+  const content = document.getElementById('modalContent');
+  const typeLabel = spot.type === 'checkin' ? '出片打卡' : spot.type === 'food' ? '美食地标' : '景点';
+  const typeColor = spot.type === 'checkin' ? 'bg-orange-100 text-orange-600' : spot.type === 'food' ? 'bg-teal-100 text-teal-600' : 'bg-indigo-100 text-indigo-600';
+  // 离线模式：用渐变色块替代景点图片
+  const gradientBg = spot.type === 'checkin' ? 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)' : spot.type === 'food' ? 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)' : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+  
+  content.innerHTML = `
+    <div class="relative">
+      <div class="w-full h-48 flex items-center justify-center" style="background:${gradientBg}">
+        <i class="fas" style="font-size:72px;color:rgba(255,255,255,0.95);">${spot.icon}</i>
+      </div>
+      <button class="absolute top-3 right-3 w-8 h-8 bg-white/90 rounded-full flex items-center justify-center shadow hover:bg-white transition" onclick="closeModal()">
+        <i class="fas fa-times text-gray-600"></i>
+      </button>
+      <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-4">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="text-xs ${typeColor} px-2 py-0.5 rounded-full font-medium">${typeLabel}</span>
+          <span class="text-xs text-white/80">${spot.scene}</span>
+        </div>
+        <h3 class="text-xl font-bold text-white">${spot.name}</h3>
+      </div>
+    </div>
+    <div class="p-4">
+      <p class="text-sm text-gray-600 leading-relaxed">${spot.desc}</p>
+      <div class="mt-3 flex items-center gap-2 text-xs text-gray-400">
+        <i class="fas fa-map-marker-alt"></i>
+        <span>点击地图标签查看位置 · 滚轮缩放查看街道实景</span>
+      </div>
+    </div>
+  `;
+  
+  modal.classList.remove('hidden-modal');
+  // 重新触发动画
+  content.classList.remove('modal-scale-in');
+  void content.offsetWidth;
+  content.classList.add('modal-scale-in');
+}
+
+function closeModal() {
+  document.getElementById('spotModal').classList.add('hidden-modal');
+}
+
+// 点击弹窗背景关闭
+document.addEventListener('click', (e) => {
+  const modal = document.getElementById('spotModal');
+  if (e.target === modal) closeModal();
+  const editor = document.getElementById('dayEditorOverlay');
+  if (e.target === editor) closeDayEditor();
+});
+
+// ESC关闭弹窗
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeModal();
+    closeDayEditor();
+  }
+});
+
+// ==================== 行程编辑器 ====================
+let editorDay = 1;
+let editorItems = []; // 工作副本
+
+function openDayEditor(day) {
+  editorDay = day;
+  // 深拷贝当日行程作为工作副本
+  editorItems = JSON.parse(JSON.stringify(tripData.itinerary[day] || []));
+  const dayLabels = ['第一天', '第二天', '第三天'];
+  document.getElementById('editorTitle').textContent = `编辑${dayLabels[day-1]}行程`;
+  renderEditorBody();
+  const overlay = document.getElementById('dayEditorOverlay');
+  overlay.classList.remove('hidden-editor');
+  const card = overlay.querySelector('.editor-card-in');
+  card.classList.remove('editor-card-in');
+  void card.offsetWidth;
+  card.classList.add('editor-card-in');
+}
+
+function closeDayEditor() {
+  document.getElementById('dayEditorOverlay').classList.add('hidden-editor');
+}
+
+function renderEditorBody() {
+  const body = document.getElementById('editorBody');
+  const stats = document.getElementById('editorStats');
+  const totalHours = editorItems.reduce((a, b) => a + (parseInt(b.duration) || 0), 0);
+  stats.textContent = `共 ${editorItems.length} 个目的地 · 预计游玩 ${totalHours} 小时`;
+
+  if (editorItems.length === 0) {
+    body.innerHTML = `
+      <div class="text-center py-12 text-gray-400">
+        <i class="fas fa-map-marked-alt text-4xl mb-3 opacity-40"></i>
+        <p class="text-sm">这一天还没有添加目的地</p>
+        <p class="text-xs mt-1">点击下方"添加目的地"开始规划</p>
+      </div>
+    `;
+  } else {
+    body.innerHTML = editorItems.map((item, idx) => renderEditorItem(item, idx)).join('');
+  }
+  body.innerHTML += renderAddSection();
+  initEditorDragDrop();
+}
+
+function renderEditorItem(item, idx) {
+  const seqColors = ['#FF6B6B', '#FF8E53', '#FFB347', '#4ECDC4', '#667eea', '#764ba2'];
+  const seqColor = seqColors[idx % seqColors.length];
+  return `
+    <div class="editor-item bg-gray-50 rounded-2xl p-4 border border-gray-200" draggable="true" data-idx="${idx}">
+      <div class="flex items-start gap-3">
+        <div class="flex flex-col items-center gap-1 pt-1">
+          <span class="drag-handle text-gray-300" title="拖拽排序"><i class="fas fa-grip-vertical"></i></span>
+          <div class="seq-badge text-white" style="background:${seqColor}">${idx + 1}</div>
+        </div>
+        <div class="flex-1 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <input type="text" class="edit-field text-base font-bold bg-transparent border-b border-transparent hover:border-gray-300 focus:border-primary px-1 py-0.5 rounded outline-none flex-1"
+                   value="${item.spot}" onchange="editItemField(${idx}, 'spot', this.value)">
+            <div class="flex items-center gap-1">
+              <button class="w-7 h-7 rounded-lg bg-white text-gray-400 hover:text-primary hover:bg-primary/10 transition flex items-center justify-center" onclick="moveItem(${idx}, -1)" title="上移" ${idx === 0 ? 'disabled style="opacity:0.3;pointer-events:none"' : ''}><i class="fas fa-arrow-up text-xs"></i></button>
+              <button class="w-7 h-7 rounded-lg bg-white text-gray-400 hover:text-primary hover:bg-primary/10 transition flex items-center justify-center" onclick="moveItem(${idx}, 1)" title="下移" ${idx === editorItems.length - 1 ? 'disabled style="opacity:0.3;pointer-events:none"' : ''}><i class="fas fa-arrow-down text-xs"></i></button>
+              <button class="w-7 h-7 rounded-lg bg-white text-red-400 hover:text-white hover:bg-red-500 transition flex items-center justify-center" onclick="removeItemFromEditor(${idx})" title="删除"><i class="fas fa-trash-alt text-xs"></i></button>
+            </div>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <div><label class="text-[10px] text-gray-400 font-medium">出发时间</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.time}" onchange="editItemField(${idx}, 'time', this.value)"></div>
+            <div><label class="text-[10px] text-gray-400 font-medium">游玩时长</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.duration}" onchange="editItemField(${idx}, 'duration', this.value)"></div>
+            <div><label class="text-[10px] text-gray-400 font-medium">交通方式</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.transport}" onchange="editItemField(${idx}, 'transport', this.value)"></div>
+            <div><label class="text-[10px] text-gray-400 font-medium">距离</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.dist}" onchange="editItemField(${idx}, 'dist', this.value)"></div>
+            <div><label class="text-[10px] text-gray-400 font-medium">费用</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.cost}" onchange="editItemField(${idx}, 'cost', this.value)"></div>
+            <div><label class="text-[10px] text-gray-400 font-medium">出发地</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.from}" onchange="editItemField(${idx}, 'from', this.value)"></div>
+            <div class="col-span-2"><label class="text-[10px] text-gray-400 font-medium">备注</label><input type="text" class="edit-field w-full text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 outline-none" value="${item.detail}" onchange="editItemField(${idx}, 'detail', this.value)"></div>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${(item.tags || []).map((tag, ti) => `
+              <span class="editor-tag text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">${tag}<span class="tag-remove" onclick="removeTag(${idx}, ${ti})"><i class="fas fa-times"></i></span></span>
+            `).join('')}
+            <input type="text" class="text-xs bg-transparent border-b border-dashed border-gray-300 px-1 py-0.5 w-20 outline-none focus:border-primary" placeholder="+ 标签" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(${idx}, this.value); this.value='';}">
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAddSection() {
+  const availableSpots = getAvailableSpotsForEditor();
+  return `
+    <div class="editor-add-btn rounded-2xl p-4 cursor-pointer" onclick="toggleEditorAddPanel()">
+      <div class="flex items-center justify-center gap-2 text-gray-500"><i class="fas fa-plus-circle text-primary"></i><span class="text-sm font-medium">添加目的地</span></div>
+    </div>
+    <div class="add-spot-panel" id="editorAddPanel">
+      <div class="bg-white rounded-xl p-3 space-y-1 max-h-48 overflow-y-auto scrollbar-hide border border-gray-200 mt-1">
+        ${availableSpots.map(s => `
+          <div class="add-spot-option flex items-center justify-between text-xs px-3 py-2 rounded-lg hover:bg-gray-100" onclick="addItemInEditor('${s.name}')">
+            <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${s.type === 'checkin' ? '#FF6B6B' : s.type === 'food' ? '#4ECDC4' : '#667eea'}"></span><span class="font-medium">${s.name}</span><span class="text-gray-400">${s.scene || ''}</span></span>
+            <i class="fas fa-plus text-gray-300"></i>
+          </div>
+        `).join('') || '<p class="text-xs text-gray-400 text-center py-2">所有景点已添加</p>'}
+        <div class="flex gap-2 pt-2 border-t border-gray-100">
+          <input type="text" class="flex-1 text-xs px-3 py-1.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary" placeholder="输入自定义目的地名称..." id="editorCustomInput" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomInEditor(this.value); this.value='';}">
+          <button class="text-xs bg-primary text-white px-3 py-1.5 rounded-lg hover:bg-red-500 transition" onclick="const inp=document.getElementById('editorCustomInput'); addCustomInEditor(inp.value); inp.value='';"><i class="fas fa-plus mr-1"></i>添加</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getAvailableSpotsForEditor() {
+  const usedNames = editorItems.map(i => i.spot);
+  return Object.values(tripData.spots).filter(s => !usedNames.includes(s.name));
+}
+
+function toggleEditorAddPanel() {
+  document.getElementById('editorAddPanel').classList.toggle('open');
+}
+
+function editItemField(idx, field, value) {
+  if (editorItems[idx]) editorItems[idx][field] = value;
+}
+
+function moveItem(idx, dir) {
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= editorItems.length) return;
+  [editorItems[idx], editorItems[newIdx]] = [editorItems[newIdx], editorItems[idx]];
+  renderEditorBody();
+}
+
+function removeItemFromEditor(idx) {
+  editorItems.splice(idx, 1);
+  renderEditorBody();
+}
+
+function addItemInEditor(spotName) {
+  const spot = Object.values(tripData.spots).find(s => s.name === spotName);
+  if (!spot || editorItems.some(i => i.spot === spotName)) return;
+  const lastItem = editorItems[editorItems.length - 1];
+  editorItems.push({
+    time: lastItem ? incrementTime(lastItem.time, lastItem.duration) : '10:00',
+    spot: spotName, duration: '2小时', transport: '公交',
+    from: lastItem ? lastItem.spot : '酒店', dist: '2km', cost: '免费',
+    detail: spot.desc ? spot.desc.split('。')[0] : '新添加的目的地',
+    tags: [spot.scene || '推荐']
+  });
+  renderEditorBody();
+}
+
+function addCustomInEditor(name) {
+  name = name.trim();
+  if (!name || editorItems.some(i => i.spot === name)) return;
+  let spotKey = Object.keys(tripData.spots).find(k => tripData.spots[k].name === name);
+  if (!spotKey) {
+    spotKey = 'custom_' + Date.now();
+    const ci = ['\uf3c5', '\uf1bb', '\uf030', '\uf2e7', '\uf0f2'];
+    tripData.spots[spotKey] = { name, x: 200 + Math.random() * 400, y: 150 + Math.random() * 250, type: 'attraction', icon: ci[Math.floor(Math.random() * ci.length)], img: '', scene: '自定义目的地', desc: '用户添加的想去目的地，期待你的探索！' };
+  }
+  const spot = tripData.spots[spotKey];
+  const lastItem = editorItems[editorItems.length - 1];
+  editorItems.push({
+    time: lastItem ? incrementTime(lastItem.time, lastItem.duration) : '10:00',
+    spot: name, duration: '2小时', transport: '公交',
+    from: lastItem ? lastItem.spot : '酒店', dist: '2km', cost: '免费',
+    detail: spot.desc ? spot.desc.split('。')[0] : '新添加的目的地', tags: ['想去']
+  });
+  renderEditorBody();
+}
+
+function addTag(idx, tag) {
+  tag = tag.trim();
+  if (!tag) return;
+  if (!editorItems[idx].tags) editorItems[idx].tags = [];
+  if (!editorItems[idx].tags.includes(tag)) editorItems[idx].tags.push(tag);
+  renderEditorBody();
+}
+
+function removeTag(idx, ti) {
+  if (editorItems[idx] && editorItems[idx].tags) { editorItems[idx].tags.splice(ti, 1); renderEditorBody(); }
+}
+
+function saveDayEditor() {
+  tripData.itinerary[editorDay] = editorItems;
+  closeDayEditor();
+  refreshAll(editorDay);
+}
+
+// 编辑器拖拽排序
+let dragSrcIdx = null;
+function initEditorDragDrop() {
+  document.querySelectorAll('.editor-item[draggable="true"]').forEach(item => {
+    item.addEventListener('dragstart', (e) => {
+      dragSrcIdx = parseInt(item.dataset.idx);
+      item.classList.add('dragging-item');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging-item');
+      document.querySelectorAll('.editor-item').forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+    });
+    item.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = item.getBoundingClientRect();
+      item.classList.remove('drag-over-top', 'drag-over-bottom');
+      item.classList.add(e.clientY < rect.top + rect.height / 2 ? 'drag-over-top' : 'drag-over-bottom');
+    });
+    item.addEventListener('dragleave', () => { item.classList.remove('drag-over-top', 'drag-over-bottom'); });
+    item.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const targetIdx = parseInt(item.dataset.idx);
+      if (dragSrcIdx === null || dragSrcIdx === targetIdx) return;
+      const rect = item.getBoundingClientRect();
+      const insertBefore = e.clientY < rect.top + rect.height / 2;
+      const moved = editorItems.splice(dragSrcIdx, 1)[0];
+      let insertIdx = dragSrcIdx < targetIdx ? (insertBefore ? targetIdx - 1 : targetIdx) : (insertBefore ? targetIdx : targetIdx + 1);
+      editorItems.splice(insertIdx, 0, moved);
+      dragSrcIdx = null;
+      renderEditorBody();
+    });
+  });
+}
+
+// ==================== 搜索功能（模拟小红书/抖音聚合搜索） ====================
+let searchTab = 'all';
+function openSearch() { document.getElementById('searchOverlay').classList.remove('hidden-search'); document.getElementById('searchInput').focus(); }
+function closeSearch() { document.getElementById('searchOverlay').classList.add('hidden-search'); }
+function setSearchTab(tab, el) {
+  searchTab = tab;
+  document.querySelectorAll('.search-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  const input = document.getElementById('searchInput');
+  if (input.value.trim()) executeSearch();
+}
+
+function executeSearch() {
+  const query = document.getElementById('searchInput').value.trim();
+  if (!query) return;
+  const container = document.getElementById('searchResults');
+  // 显示加载状态
+  container.innerHTML = `
+    <div class="text-center py-16">
+      <div class="flex items-center justify-center gap-1 mb-4">
+        <div class="loading-dot w-3 h-3 bg-primary rounded-full"></div>
+        <div class="loading-dot w-3 h-3 bg-primary rounded-full"></div>
+        <div class="loading-dot w-3 h-3 bg-primary rounded-full"></div>
+      </div>
+      <p class="text-sm text-gray-500">正在搜索"${query}"相关攻略...</p>
+    </div>
+  `;
+  // 模拟搜索延迟
+  setTimeout(() => renderSearchResults(query, container), 1200);
+}
+
+function renderSearchResults(query, container) {
+  // 从所有城市数据中搜索匹配的内容
+  const results = [];
+  Object.entries(cityDatabase).forEach(([cityKey, city]) => {
+    // 搜索景点
+    Object.values(city.spots).forEach(spot => {
+      if (spot.name.includes(query) || (spot.desc && spot.desc.includes(query)) || (spot.scene && spot.scene.includes(query)) || city.name.includes(query)) {
+        results.push({ type: 'spot', city: city.name, flag: city.flag, name: spot.name, desc: spot.desc || spot.scene, source: Math.random() > 0.5 ? 'xhs' : 'dy', likes: Math.floor(Math.random() * 5000) + 500 });
+      }
+    });
+    // 搜索美食
+    city.foods.forEach(food => {
+      if (food.name.includes(query) || food.shop.includes(query) || city.name.includes(query)) {
+        results.push({ type: 'food', city: city.name, flag: city.flag, name: food.name, desc: `${food.shop} · ${food.price}`, emoji: food.emoji, source: food.source, likes: Math.floor(Math.random() * 5000) + 500 });
+      }
+    });
+    // 搜索住宿
+    city.hotels.forEach(hotel => {
+      if (hotel.name.includes(query) || city.name.includes(query)) {
+        results.push({ type: 'hotel', city: city.name, flag: city.flag, name: hotel.name, desc: `${hotel.price}/晚 · 评分${hotel.rating}`, emoji: hotel.image, source: hotel.source, likes: Math.floor(Math.random() * 3000) + 300 });
+      }
+    });
+  });
+  // 按来源过滤
+  const filtered = searchTab === 'all' ? results : results.filter(r => r.source === searchTab);
+  // 排序按点赞数
+  filtered.sort((a, b) => b.likes - a.likes);
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-16 text-gray-400">
+        <i class="fas fa-search text-4xl mb-3 opacity-40"></i>
+        <p class="text-sm">未找到"${query}"相关内容</p>
+        <p class="text-xs mt-1">试试搜索城市名（如"东京"）或景点名</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="text-xs text-gray-500 mb-3">找到 ${filtered.length} 条结果</div>
+    <div class="space-y-3">
+      ${filtered.map((r, i) => {
+        const typeLabel = r.type === 'spot' ? '景点' : r.type === 'food' ? '美食' : '住宿';
+        const typeColor = r.type === 'spot' ? 'bg-blue-100 text-blue-600' : r.type === 'food' ? 'bg-teal-100 text-teal-600' : 'bg-purple-100 text-purple-600';
+        return `
+          <div class="search-result-card flex items-start gap-3 p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition cursor-pointer" style="animation-delay:${i * 0.05}s" onclick="jumpToCityResult('${r.city}')">
+            <div class="w-12 h-12 rounded-xl bg-white flex items-center justify-center text-2xl shadow-sm flex-shrink-0">${r.emoji || '📍'}</div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="font-bold text-sm">${r.name}</span>
+                <span class="text-xs ${typeColor} px-1.5 py-0.5 rounded">${typeLabel}</span>
+                <span class="text-xs ${r.source === 'xhs' ? 'source-tag-xhs' : 'source-tag-dy'} px-1.5 py-0.5 rounded">${r.source === 'xhs' ? '小红书' : '抖音'}</span>
+              </div>
+              <p class="text-xs text-gray-500 mb-1">${r.desc}</p>
+              <div class="flex items-center gap-2 text-xs text-gray-400">
+                <span>${r.flag} ${r.city}</span>
+                <span><i class="fas fa-heart text-red-300"></i> ${r.likes}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function jumpToCityResult(cityName) {
+  const cityKey = Object.keys(cityDatabase).find(k => cityDatabase[k].name === cityName);
+  if (cityKey) {
+    switchCity(cityKey);
+    closeSearch();
+  }
+}
+
+// ==================== AI智能生成攻略 ====================
+let aiPreferences = { city: 'xiamen', days: 3, style: ['经典打卡'], budget: '舒适', group: '情侣' };
+
+function openAIGenerator() {
+  document.getElementById('aiOverlay').classList.remove('hidden-ai');
+  document.getElementById('aiStep1').classList.remove('hidden');
+  document.getElementById('aiStep2').classList.add('hidden');
+  document.getElementById('aiStep3').classList.add('hidden');
+}
+function closeAIGenerator() { document.getElementById('aiOverlay').classList.add('hidden-ai'); }
+
+function renderAICityGrid() {
+  const grid = document.getElementById('aiCityGrid');
+  grid.innerHTML = Object.entries(cityDatabase).map(([key, city]) => `
+    <button class="ai-preference-chip ${key === aiPreferences.city ? 'selected' : ''} text-sm px-4 py-2 rounded-full border border-gray-200" onclick="selectAIOption('city','${key}',this)">
+      ${city.flag} ${city.name}
+    </button>
+  `).join('');
+}
+
+function selectAIOption(field, value, el) {
+  aiPreferences[field] = typeof value === 'string' && !isNaN(value) ? parseInt(value) : value;
+  // 更新AI城市网格的特殊处理
+  if (field === 'city') {
+    document.querySelectorAll('#aiCityGrid .ai-preference-chip').forEach(c => c.classList.remove('selected'));
+    el.classList.add('selected');
+  } else {
+    const siblings = el.parentElement.querySelectorAll('.ai-preference-chip');
+    siblings.forEach(s => s.classList.remove('selected'));
+    el.classList.add('selected');
+  }
+}
+
+function toggleAIPreference(field, value, el) {
+  if (!aiPreferences[field]) aiPreferences[field] = [];
+  const idx = aiPreferences[field].indexOf(value);
+  if (idx > -1) { aiPreferences[field].splice(idx, 1); el.classList.remove('selected'); }
+  else { aiPreferences[field].push(value); el.classList.add('selected'); }
+}
+
+function generateAIPlan() {
+  document.getElementById('aiStep1').classList.add('hidden');
+  document.getElementById('aiStep2').classList.remove('hidden');
+  const loadingTexts = [
+    `正在分析${cityDatabase[aiPreferences.city].name}的景点数据...`,
+    `匹配${aiPreferences.style.join('、')}风格的目的地...`,
+    `优化${aiPreferences.days}天行程路线...`,
+    `计算交通距离与时间...`,
+    `生成专属攻略中...`
+  ];
+  let textIdx = 0;
+  const textInterval = setInterval(() => {
+    textIdx++;
+    if (textIdx < loadingTexts.length) {
+      document.getElementById('aiLoadingText').textContent = loadingTexts[textIdx];
+    } else {
+      clearInterval(textInterval);
+    }
+  }, 400);
+  setTimeout(() => {
+    renderAIResult();
+    document.getElementById('aiStep2').classList.add('hidden');
+    document.getElementById('aiStep3').classList.remove('hidden');
+  }, 2400);
+}
+
+function renderAIResult() {
+  const city = cityDatabase[aiPreferences.city];
+  const allSpots = Object.values(city.spots);
+  // 根据风格筛选景点
+  let filteredSpots = allSpots;
+  if (aiPreferences.style.includes('美食之旅')) {
+    filteredSpots = [...filteredSpots, ...allSpots.filter(s => s.type === 'food')];
+  }
+  if (aiPreferences.style.includes('文艺出片')) {
+    filteredSpots = [...filteredSpots, ...allSpots.filter(s => s.type === 'checkin')];
+  }
+  // 去重
+  filteredSpots = [...new Set(filteredSpots)];
+  // 按风格排序
+  const stylePriority = { checkin: 0, attraction: 1, food: 2 };
+  filteredSpots.sort((a, b) => (stylePriority[a.type] || 3) - (stylePriority[b.type] || 3));
+  // 均匀分配到每天（避免空天）
+  const days = aiPreferences.days;
+  const totalSpotsCount = filteredSpots.length;
+  const basePerDay = Math.floor(totalSpotsCount / days);
+  const extraSpots = totalSpotsCount % days;
+  const itinerary = {};
+  let startIdx = 0;
+  for (let d = 1; d <= days; d++) {
+    const spotsThisDay = basePerDay + (d <= extraSpots ? 1 : 0);
+    const daySpots = filteredSpots.slice(startIdx, startIdx + spotsThisDay);
+    startIdx += spotsThisDay;
+    itinerary[d] = daySpots.map((spot, idx) => {
+      const hour = 9 + idx * 2;
+      return {
+        time: `${String(hour).padStart(2, '0')}:00`,
+        spot: spot.name,
+        duration: '2小时',
+        transport: idx === 0 ? '地铁' : '步行',
+        from: idx === 0 ? '酒店' : daySpots[idx - 1].name,
+        dist: idx === 0 ? '3km' : '1km',
+        cost: aiPreferences.budget === '经济' ? '免费' : aiPreferences.budget === '奢华' ? '200元' : '50元',
+        detail: spot.desc ? spot.desc.split('。')[0] : '推荐目的地',
+        tags: [spot.scene || aiPreferences.style[0] || '推荐']
+      };
+    });
+  }
+  // 渲染结果
+  const totalSpots = Object.values(itinerary).flat().length;
+  const totalCost = aiPreferences.budget === '经济' ? '约¥500' : aiPreferences.budget === '奢华' ? '约¥3000' : '约¥1500';
+
+  document.getElementById('aiResultContent').innerHTML = `
+    <div class="mb-4 p-4 bg-gradient-to-r from-purple-50 to-pink-50 rounded-xl">
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-2xl">${city.flag}</span>
+        <h4 class="font-bold text-lg">${city.name} ${days}天${days - 1}晚</h4>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <span class="bg-white px-2 py-1 rounded-full">${aiPreferences.style.join(' · ')}</span>
+        <span class="bg-white px-2 py-1 rounded-full">预算${totalCost}</span>
+        <span class="bg-white px-2 py-1 rounded-full">${aiPreferences.group}出行</span>
+        <span class="bg-white px-2 py-1 rounded-full">共${totalSpots}个目的地</span>
+      </div>
+    </div>
+    ${Object.entries(itinerary).map(([day, items]) => `
+      <div class="ai-day-card mb-4" style="animation-delay:${(day - 1) * 0.15}s">
+        <div class="flex items-center gap-2 mb-2">
+          <div class="w-7 h-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center">${day}</div>
+          <h5 class="font-bold text-sm">第${['一','二','三','四','五','六','七'][day - 1]}天</h5>
+        </div>
+        <div class="ml-9 space-y-2">
+          ${items.map(item => `
+            <div class="flex items-center gap-2 text-xs p-2 bg-gray-50 rounded-lg">
+              <span class="text-primary font-medium">${item.time}</span>
+              <span class="font-medium">${item.spot}</span>
+              <span class="text-gray-400">${item.duration}</span>
+              <span class="text-gray-400">${item.transport}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('')}
+    <div class="flex gap-3 mt-6">
+      <button class="flex-1 py-3 bg-primary text-white rounded-xl font-bold hover:bg-red-500 transition" onclick="applyAIPlan()">
+        <i class="fas fa-check mr-1"></i>应用此攻略
+      </button>
+      <button class="flex-1 py-3 bg-gray-100 text-gray-600 rounded-xl font-bold hover:bg-gray-200 transition" onclick="regenerateAIPlan()">
+        <i class="fas fa-redo mr-1"></i>重新生成
+      </button>
+    </div>
+  `;
+  // 保存AI生成的行程到临时变量
+  window._aiGeneratedItinerary = itinerary;
+}
+
+function applyAIPlan() {
+  if (!window._aiGeneratedItinerary) return;
+  const city = cityDatabase[aiPreferences.city];
+  if (aiPreferences.city !== currentCity) {
+    currentCity = aiPreferences.city;
+    tripData = cityDatabase[aiPreferences.city];
+  }
+  // 先更新天数和行程，再刷新UI
+  tripData.itinerary = window._aiGeneratedItinerary;
+  tripData.days = aiPreferences.days;
+  currentDay = 1;
+  closeAIGenerator();
+  updateCityInfo();
+  renderCityGrid();
+  renderDayTabs(currentDay);
+  renderTimeline(currentDay);
+  renderMap(currentDay);
+  renderBuildings();
+  renderHotels();
+  renderFoods();
+  renderCheckins();
+  renderTransport(currentDay);
+  resetMap();
+}
+
+function regenerateAIPlan() {
+  document.getElementById('aiStep3').classList.add('hidden');
+  document.getElementById('aiStep1').classList.remove('hidden');
+}
+
+// 搜索弹窗背景关闭
+document.addEventListener('click', (e) => {
+  const searchOverlay = document.getElementById('searchOverlay');
+  if (e.target === searchOverlay) closeSearch();
+  const aiOverlay = document.getElementById('aiOverlay');
+  if (e.target === aiOverlay) closeAIGenerator();
+});
+
+// 启动
+init();
+</script>
+</body>
+</html>
