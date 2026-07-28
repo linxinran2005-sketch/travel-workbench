@@ -282,6 +282,13 @@
           <span class="text-xs bg-orange-100 text-orange-600 px-2 py-1 rounded-full">热门目的地</span>
         </div>
         <p class="text-xs text-gray-500" id="sidebarDesc">7月最佳旅行季 · 平均气温28°C</p>
+        <div class="flex items-center gap-2 mt-2">
+          <span class="text-xs text-gray-500 font-medium">行程天数</span>
+          <button class="w-6 h-6 rounded-full bg-gray-100 hover:bg-primary hover:text-white text-gray-600 flex items-center justify-center text-xs font-bold transition" onclick="removeDay()" title="减少一天">-</button>
+          <span class="text-sm font-bold text-primary min-w-[20px] text-center" id="dayCountDisplay">3</span>
+          <button class="w-6 h-6 rounded-full bg-gray-100 hover:bg-primary hover:text-white text-gray-600 flex items-center justify-center text-xs font-bold transition" onclick="addDay()" title="增加一天">+</button>
+          <span class="text-xs text-gray-400 ml-1">天</span>
+        </div>
       </div>
       
       <div class="p-3 space-y-2 overflow-y-auto scrollbar-hide flex-1" id="dayTabsContainer">
@@ -1783,6 +1790,8 @@ function updateCityInfo() {
   document.getElementById('currentCityName').textContent = tripData.name;
   document.getElementById('sidebarTitle').textContent = `${tripData.name} ${tripData.days}天${tripData.days - 1}晚`;
   document.getElementById('sidebarDesc').textContent = `${tripData.bestSeason} · 平均气温${tripData.avgTemp}`;
+  const dayDisplay = document.getElementById('dayCountDisplay');
+  if (dayDisplay) dayDisplay.textContent = tripData.days;
 }
 
 // 点击外部关闭城市下拉
@@ -1800,6 +1809,40 @@ function switchDay(day) {
   renderTimeline(day);
   renderMap(day);
   renderTransport(day);
+}
+
+// ==================== 增减行程天数 ====================
+function addDay() {
+  tripData.days++;
+  const newDay = tripData.days;
+  // 为新的一天创建空行程
+  if (!tripData.itinerary[newDay]) {
+    tripData.itinerary[newDay] = [];
+  }
+  // 更新标题
+  document.getElementById('sidebarTitle').textContent = `${tripData.name} ${tripData.days}天${tripData.days - 1}晚`;
+  document.getElementById('dayCountDisplay').textContent = tripData.days;
+  // 切换到新的一天
+  switchDay(newDay);
+}
+
+function removeDay() {
+  if (tripData.days <= 1) return; // 至少保留1天
+  // 如果删除的是当前天，切到最后一天
+  if (currentDay === tripData.days) {
+    tripData.days--;
+    delete tripData.itinerary[tripData.days + 1];
+    document.getElementById('sidebarTitle').textContent = `${tripData.name} ${tripData.days}天${tripData.days - 1}晚`;
+    document.getElementById('dayCountDisplay').textContent = tripData.days;
+    switchDay(tripData.days);
+  } else {
+    // 删除最后一天
+    tripData.days--;
+    delete tripData.itinerary[tripData.days + 1];
+    document.getElementById('sidebarTitle').textContent = `${tripData.name} ${tripData.days}天${tripData.days - 1}晚`;
+    document.getElementById('dayCountDisplay').textContent = tripData.days;
+    renderDayTabs(currentDay);
+  }
 }
 
 // ==================== 渲染日期标签（动态，带删除按钮和添加功能） ====================
